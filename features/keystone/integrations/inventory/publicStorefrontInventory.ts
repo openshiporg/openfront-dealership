@@ -154,11 +154,20 @@ async function queryPublicInventory(context: any, options: PublicInventoryOption
     if (!page.length) return { items: [], totalCount: matching.length }
 
     // A unit held by a live reservation deposit stays listed (test drives and questions are still
-    // welcome) but reads "reserved", so the storefront stops taking a second deposit.
-    const reserved = new Set((await tx.paymentTransaction.findMany({
+    // welcome) but reads "reserved", so the storefront stops taking a second deposit. A unit held only
+    // by a checkout nobody has paid yet reads "hold": its shopper can still come back and finish.
+    const holdRows = await tx.paymentTransaction.findMany({
       where: { rooftopId, OR: page.map((vehicle: any) => activeReservationWhere(vehicle.id)) },
-      select: { lead: { select: { interestedVehicleId: true } } },
-    })).map((row: any) => row.lead?.interestedVehicleId).filter(Boolean))
+      select: { status: true, lead: { select: { interestedVehicleId: true } } },
+    })
+    const reserved = new Set<string>()
+    const inCheckout = new Set<string>()
+    for (const row of holdRows as any[]) {
+      const vehicleId = row.lead?.interestedVehicleId
+      if (!vehicleId) continue
+      if (['creating', 'pending'].includes(row.status)) inCheckout.add(vehicleId)
+      else reserved.add(vehicleId)
+    }
 
     const imageIds = page.flatMap((vehicle: any) => (vehicle.images || []).map((image: any) => image.id))
     const imageUrlById = await loadPublicInventoryImageUrls(sudo, imageIds)
@@ -175,7 +184,7 @@ async function queryPublicInventory(context: any, options: PublicInventoryOption
         exteriorColor: vehicle.exteriorColor,
         mileage: vehicle.mileage,
         price: vehicle.priceCents == null ? null : vehicle.priceCents / 100,
-        status: reserved.has(vehicle.id) ? 'reserved' : vehicle.status,
+        status: reserved.has(vehicle.id) ? 'reserved' : inCheckout.has(vehicle.id) ? 'hold' : vehicle.status,
         condition: vehicle.condition,
         features: vehicle.features,
         description: vehicle.description,

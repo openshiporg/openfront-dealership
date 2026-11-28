@@ -342,6 +342,11 @@ export function VehicleDetailPageClient({ id, initialState }: { id: string; init
                     Get price quote
                   </button>
                   {vehicle.status === 'reserved' ? (
+                    // A paid deposit holds the car: nothing left to reserve or finish.
+                    <Link href={similarHref} className="sf-btn sf-btn-ghost px-3">
+                      See similar
+                    </Link>
+                  ) : vehicle.status === 'hold' ? (
                     <>
                       <Link href={similarHref} className="sf-btn sf-btn-ghost px-3">
                         See similar

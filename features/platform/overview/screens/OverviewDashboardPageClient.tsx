@@ -497,6 +497,8 @@ export function OverviewDashboardPageClient({
           <DeskSection
             id="overview-pipeline"
             title="Lead pipeline"
+            // Desktop: the floating assistant button sits in the window's bottom-right corner, over this table's last column. Keep that strip clear.
+            className="md:pr-12"
             count={metrics.totalLeads}
             actions={
               <Link href={`${platform}/crm`} className="inline-flex min-h-10 items-center gap-1 text-[12px] font-medium text-muted-foreground hover:text-foreground sm:min-h-0">
@@ -523,7 +525,10 @@ export function OverviewDashboardPageClient({
                       </Td>
                       <Td align="right" priority={2} className="w-[1%] whitespace-nowrap">
                         <span className="inline-flex items-center gap-2 text-[12px] text-muted-foreground">
-                          <Meter value={stage.count / metrics.totalLeads} label={`${stage.label} share of leads`} />
+                          {/* No room for the bar in the narrow two-column layout once the strip is reserved. */}
+                          <span className="inline-flex lg:max-xl:hidden">
+                            <Meter value={stage.count / metrics.totalLeads} label={`${stage.label} share of leads`} />
+                          </span>
                           <span className="w-9 text-right tabular-nums">{Math.round((stage.count / metrics.totalLeads) * 100)}%</span>
                         </span>
                       </Td>

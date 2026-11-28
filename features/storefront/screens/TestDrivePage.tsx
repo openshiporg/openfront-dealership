@@ -196,7 +196,7 @@ export function TestDrivePage() {
       ) : (
         <div className="flex items-center justify-between gap-3 border-b border-dashed px-4 py-3" style={{ borderColor: 'var(--sf-rule)' }}>
           <span className="sf-eyebrow">Vehicle</span>
-          <Link href="/inventory" className="sf-link text-[length:var(--sf-text-sm)]">Choose from inventory</Link>
+          <Link href="/inventory" className="sf-link -my-3 inline-flex min-h-11 items-center text-[length:var(--sf-text-sm)]">Choose from inventory</Link>
         </div>
       )}
     </Sticker>

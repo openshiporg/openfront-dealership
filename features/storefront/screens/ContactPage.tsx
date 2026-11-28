@@ -143,12 +143,12 @@ export function ContactPage() {
                 <dl className="border-t" style={{ borderColor: 'var(--sf-rule)' }}>
                   {business.phoneHref && business.phoneDisplay && (
                     <InfoRow label="Phone">
-                      <a href={business.phoneHref} className="sf-link sf-figure">{business.phoneDisplay}</a>
+                      <a href={business.phoneHref} className="sf-link sf-figure -my-3 inline-flex min-h-11 items-center">{business.phoneDisplay}</a>
                     </InfoRow>
                   )}
                   {departments.map((row) => (
                     <InfoRow key={row.label} label={row.label}>
-                      <a href={`mailto:${row.email}`} className="sf-link break-all">{row.email}</a>
+                      <a href={`mailto:${row.email}`} className="sf-link -my-3 inline-flex min-h-11 items-center break-all">{row.email}</a>
                     </InfoRow>
                   ))}
                 </dl>

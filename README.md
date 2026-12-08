@@ -18,6 +18,8 @@ Openfront Dealership is a self-hostable digital showroom and dealership-operatio
 |---|---|
 | **Storefront** | [dealership.openship.org](https://dealership.openship.org) |
 | **Dashboard** | [dealership.openship.org/dashboard](https://dealership.openship.org/dashboard) |
+| **User** | `dealership@openship.org` |
+| **Password** | `6EbBRayvkcnRwrWAuuBJ4TG3` |
 
 [Learn more →](https://openship.org/products/openfront-dealership)
 

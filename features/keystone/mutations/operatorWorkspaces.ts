@@ -17,6 +17,29 @@ async function financeEvidenceForVisibleDeal(context: any, id: string) {
   }, { timeout: 30_000, isolationLevel: 'Serializable' })
 }
 
+// The delivery desk is worked by sales staff who hold deal permission but not F&I. They need to
+// know whether the deal is funded to hand over the car, not the funding or document references.
+async function deliveryFinanceEvidence(context: any, id: string) {
+  if (permissions.canManageFinancing({ session: context.session })) return financeEvidenceForVisibleDeal(context, id)
+  if (!permissions.canManageDeals({ session: context.session })) return null
+  return context.transaction(async (tx: any) => {
+    await lockDeal(tx, id)
+    const authority = await currentDealAuthority(tx, context.session, id, ['canManageDeals'])
+    const deal = await tx.prisma.deal.findUnique({ where: { id } })
+    if (!deal || deal.rooftopId !== authority.rooftopId) return null
+    const evidence = await financeEvidenceReadiness(tx, deal)
+    return {
+      ...evidence,
+      fundingReference: null,
+      issue: null,
+      prerequisites: { ...evidence.prerequisites, digest: null, reviewEventKey: null, issue: null, snapshot: null },
+      steps: [],
+      nextStep: null,
+      payment: evidence.payment ? { ...evidence.payment, payments: [] } : null,
+    }
+  }, { timeout: 30_000, isolationLevel: 'Serializable' })
+}
+
 function asDate(value: any) { return value ? (value instanceof Date ? value : new Date(value)) : null }
 
 function dealTotalPriceCents(deal: any) {
@@ -108,7 +131,7 @@ export async function deliveryWorkspace(_root: unknown, args: any, context: any)
   const { limit, offset } = page(args.limit, args.offset, 100)
   const rows = await context.query.Deal.findMany({ where: { status: { in: ['financed', 'delivered'] } }, orderBy: { updatedAt: 'asc' }, take: limit + 1, skip: offset, query: 'id status saleDate lockedAt updatedAt vehicle { id vin stockNumber year make model status } lead { id firstName lastName } salesperson { id name }' })
   const hasMore = rows.length > limit
-  const deliveries = await Promise.all(rows.slice(0, limit).map(async (row: any) => ({ ...deliveryDealResult(row), financeEvidence: await financeEvidenceForVisibleDeal(context, row.id) })))
+  const deliveries = await Promise.all(rows.slice(0, limit).map(async (row: any) => ({ ...deliveryDealResult(row), financeEvidence: await deliveryFinanceEvidence(context, row.id) })))
   const cases = await context.query.DeliveryCase.findMany({ orderBy: { appointmentAt: 'asc' }, take: 100, query: 'id deal { id } status appointmentAt arrivedAt checklist customerAcknowledgment acknowledgedAt deliverySnapshot updatedAt weOweItems(orderBy: { promisedAt: asc }) { id description status promisedAt owner { id name } estimatedCostCents fulfillmentEvidence customerAcknowledgment fulfilledAt updatedAt }' })
   return { deliveries, cases: cases.map((row: any) => ({
     ...operatorDateFields(row, ['appointmentAt', 'arrivedAt', 'acknowledgedAt', 'updatedAt']),

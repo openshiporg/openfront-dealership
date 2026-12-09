@@ -190,6 +190,7 @@ export function DealDetailPageClient({ id }: { id: string }) {
   const [showLineErrors, setShowLineErrors] = useState(false)
   const [savedPricing, setSavedPricing] = useState<(ReturnType<typeof calculateDealPrice> & { financingAmountCents: number; monthlyPaymentCents: number; apr: number; loanTerm: number }) | null>(null)
   const [lenderOffers, setLenderOffers] = useState<LenderOffer[]>([])
+  const [lenderOffersVisible, setLenderOffersVisible] = useState(true)
   const [worksheetHistory, setWorksheetHistory] = useState<DealWorksheetVersion[]>([])
   const [acceptanceDialogOpen, setAcceptanceDialogOpen] = useState(false)
   const [acceptanceValues, setAcceptanceValues] = useState({ acknowledgment: '' })
@@ -251,6 +252,7 @@ export function DealDetailPageClient({ id }: { id: string }) {
       setDeal({ ...value, vehiclePrice: dollars(value.vehiclePriceCents), tradeInValue: dollars(value.tradeInValueCents), downPayment: dollars(value.downPaymentCents), financingAmount: dollars(value.financingAmountCents), monthlyPayment: dollars(value.monthlyPaymentCents), taxAmount: dollars(value.taxAmountCents), totalPrice: dollars(value.totalPriceCents), profit: null, salesperson: value.salesperson ? { ...value.salesperson, email: '' } : null, lead: value.lead ? { ...value.lead, email: '', phone: '' } : null, vehicle: value.vehicle ? { ...value.vehicle, price: dollars(value.vehicle.priceCents), purchasePrice: 0 } : null })
       const offers = await getDealLenderOffers(id)
       setLenderOffers(offers.success ? offers.data?.dealLenderOffers || [] : [])
+      setLenderOffersVisible(offers.success)
     } else {
       setDeal(null)
       setError(response.error || 'The deal was not found.')
@@ -950,9 +952,9 @@ export function DealDetailPageClient({ id }: { id: string }) {
             {deal.structureType !== 'cash' && (
               <DeskSection title={worksheetSaved ? `Lender offers · worksheet ${deal.worksheetVersion}` : 'Lender offers · unsaved worksheet'} count={lenderOffers.length}>
                 <div className="space-y-3">
-                  {!finance?.selectedOfferCurrent && <Notice tone="warn" role="status">{finance?.issue || 'Select or reconfirm an offer for this saved worksheet.'}</Notice>}
+                  {lenderOffersVisible && !finance?.selectedOfferCurrent && <Notice tone="warn" role="status">{finance?.issue || 'Select or reconfirm an offer for this saved worksheet.'}</Notice>}
                   {lenderOffers.length === 0 ? (
-                    <p className="py-6 text-center text-sm text-muted-foreground">No approved or conditional lender decisions</p>
+                    <p className="py-6 text-center text-sm text-muted-foreground">{lenderOffersVisible ? 'No approved or conditional lender decisions' : finance?.selectedOfferCurrent ? 'The finance desk selected the lender offer for this worksheet.' : 'The finance desk selects the lender offer.'}</p>
                   ) : (
                     <Panel className="divide-y">
                       {lenderOffers.map(offer => (

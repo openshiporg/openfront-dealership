@@ -17,8 +17,8 @@ async function financeEvidenceForVisibleDeal(context: any, id: string) {
   }, { timeout: 30_000, isolationLevel: 'Serializable' })
 }
 
-// The delivery desk is worked by sales staff who hold deal permission but not F&I. They need to
-// know whether the deal is funded to hand over the car, not the funding or document references.
+// The deal page and delivery desk are worked by sales staff who hold deal permission but not F&I.
+// They need to know whether the deal is funded, not the funding or document references.
 async function deliveryFinanceEvidence(context: any, id: string) {
   if (permissions.canManageFinancing({ session: context.session })) return financeEvidenceForVisibleDeal(context, id)
   if (!permissions.canManageDeals({ session: context.session })) return null
@@ -88,7 +88,7 @@ export async function dealWorkspace(_root: unknown, { id }: { id: string }, cont
     select: { id: true, afterSnapshot: true, occurredAt: true, actor: { select: { id: true, name: true } } },
   })
   return {
-    deal: { ...deal, financeEvidence: await financeEvidenceForVisibleDeal(context, id), totalPriceCents: dealTotalPriceCents(deal), presentedAt: asDate(deal.presentedAt), acceptedAt: asDate(deal.acceptedAt), lockedAt: asDate(deal.lockedAt), saleDate: asDate(deal.saleDate), createdAt: asDate(deal.createdAt), updatedAt: asDate(deal.updatedAt), approvals: deal.approvals.map((approval: any) => ({ ...approval, approvalDate: asDate(approval.approvalDate) })) },
+    deal: { ...deal, financeEvidence: await deliveryFinanceEvidence(context, id), totalPriceCents: dealTotalPriceCents(deal), presentedAt: asDate(deal.presentedAt), acceptedAt: asDate(deal.acceptedAt), lockedAt: asDate(deal.lockedAt), saleDate: asDate(deal.saleDate), createdAt: asDate(deal.createdAt), updatedAt: asDate(deal.updatedAt), approvals: deal.approvals.map((approval: any) => ({ ...approval, approvalDate: asDate(approval.approvalDate) })) },
     worksheetVersions: worksheetEvents.map((event: any) => ({ id: event.id, snapshot: event.afterSnapshot, occurredAt: asDate(event.occurredAt), actor: event.actor })),
   }
 }

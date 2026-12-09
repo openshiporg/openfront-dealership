@@ -122,7 +122,7 @@ export function PlatformSelect({
           align="start"
           sideOffset={4}
           collisionPadding={12}
-          className="w-[var(--radix-popover-trigger-width)] min-w-[12rem] max-w-[calc(100vw-1.5rem)] rounded-[6px] p-1"
+          className="z-[70] w-[var(--radix-popover-trigger-width)] min-w-[12rem] max-w-[calc(100vw-1.5rem)] rounded-[6px] p-1"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             if (withSearch) { searchRef.current?.focus(); return; }

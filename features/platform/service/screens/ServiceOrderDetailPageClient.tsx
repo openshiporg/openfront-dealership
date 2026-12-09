@@ -352,8 +352,7 @@ export function ServiceOrderDetailPageClient({
     const text = (key: string) => (values[key] || '').trim()
     if (state.kind === 'evidence') {
       if (!text('concern')) errors.concern = 'Concern is required'
-      if (!text('cause')) errors.cause = 'Cause is required'
-      if (!text('correction')) errors.correction = 'Correction is required'
+      // Cause and correction come from the technician; closing the repair order still requires both.
       if (!text('payType')) errors.payType = 'Choose a pay type'
       if (!text('authorizationStatus')) errors.authorizationStatus = 'Choose an authorization status'
       if (text('authorizationStatus') && text('authorizationStatus') !== 'pending' && !text('reference')) errors.reference = 'Reference is required once authorized or declined'

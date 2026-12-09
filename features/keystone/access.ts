@@ -2,7 +2,7 @@ import {
   withRooftopPermissionScope,
   withRooftopScope,
 } from './tenantRecords'
-import { hasAnyMembershipPermission, hasPermissionAcrossAllRooftops, rooftopPermissionAccessFilter } from './tenancy'
+import { hasAnyMembershipPermission, hasPermissionAcrossAllRooftops, rooftopMembershipFilter } from './tenancy'
 import { permissionsList } from './models/fields'
 import { scopeAllowsPermission } from './utils/apiKeyPolicy'
 
@@ -138,9 +138,10 @@ export const rules = {
       permissions.canManageUsers({ session })
     ) return true
     const self = { id: { equals: session.itemId } }
-    if (!hasAnyMembershipPermission(session as any, 'canSeeOtherPeople') && !hasAnyMembershipPermission(session as any, 'canManagePeople')) return self
-    const scope = rooftopPermissionAccessFilter(session as any, ['canSeeOtherPeople', 'canManagePeople'])
-    if (scope === false || scope === true) return self
+    // Dashboard staff see the coworkers on their own rooftops, so they can pick a
+    // salesperson, technician or task owner. Customers hold no membership and stay hidden.
+    if (session.data?.role?.canAccessDashboard !== true) return self
+    const scope = rooftopMembershipFilter(session as any)
     return { OR: [
       self,
       { rooftopMemberships: { some: { status: { equals: 'active' }, rooftop: scope } } },

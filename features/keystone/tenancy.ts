@@ -180,9 +180,8 @@ export function dealerGroupAccessFilter(session: DealershipTenancySession | unde
   }
 }
 
-export function rooftopAccessFilter(session: DealershipTenancySession | undefined) {
-  if (!session) return false
-  if (roleHasDashboardAccess(session)) return true
+// Rooftops the signed-in user holds an active membership on, directly or group-wide.
+export function rooftopMembershipFilter(session: DealershipTenancySession) {
   return {
     OR: [
       {
@@ -206,6 +205,12 @@ export function rooftopAccessFilter(session: DealershipTenancySession | undefine
       },
     ],
   }
+}
+
+export function rooftopAccessFilter(session: DealershipTenancySession | undefined) {
+  if (!session) return false
+  if (roleHasDashboardAccess(session)) return true
+  return rooftopMembershipFilter(session)
 }
 
 export function membershipKey(scopeId: string, userId: string) {

@@ -82,8 +82,10 @@ export async function readLockedFunding(tx: any, dealId: string) {
 export async function assertCurrentSelectedOffer(tx: any, deal: any) {
   if (deal.structureType === 'cash') return null
   if (!deal.selectedLenderDecisionId) throw new Error('Select and reconfirm a lender offer for the current worksheet')
-  const decision = await tx.prisma.lenderDecision.findUnique({ where: { id: deal.selectedLenderDecisionId }, include: { application: { select: { id: true, leadId: true, rooftopId: true } } } })
-  if (!decision || decision.rooftopId !== deal.rooftopId || decision.application?.rooftopId !== deal.rooftopId || decision.application?.leadId !== deal.leadId ||
+  const decision = await tx.prisma.lenderDecision.findUnique({ where: { id: deal.selectedLenderDecisionId }, include: { application: { select: { id: true, leadId: true, rooftopId: true, lead: { select: { customerId: true } } } } } })
+  const dealLead = deal.leadId ? await tx.prisma.lead.findUnique({ where: { id: deal.leadId }, select: { customerId: true } }) : null
+  const sameCustomer = decision?.application?.leadId === deal.leadId || Boolean(dealLead?.customerId && decision?.application?.lead?.customerId === dealLead.customerId)
+  if (!decision || decision.rooftopId !== deal.rooftopId || decision.application?.rooftopId !== deal.rooftopId || !sameCustomer ||
       !['approved', 'conditional'].includes(decision.decision) || Number(decision.approvedAmountCents || 0) < Number(deal.financingAmountCents || 0)) {
     throw new Error('Selected lender offer no longer covers the current worksheet or authority')
   }

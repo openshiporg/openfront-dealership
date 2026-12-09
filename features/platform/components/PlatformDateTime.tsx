@@ -95,7 +95,7 @@ export function PlatformDateInput({
             <span className={cn("min-w-0 truncate tabular-nums", !selected && "text-muted-foreground")}>{selected ? formatDateKey(current) : placeholder}</span>
           </button>
         </PopoverTrigger>
-        <PopoverContent align="start" sideOffset={4} collisionPadding={12} className="w-auto rounded-[6px] p-2">
+        <PopoverContent align="start" sideOffset={4} collisionPadding={12} className="z-[70] w-auto rounded-[6px] p-2">
           <Calendar
             mode="single"
             selected={selected ?? undefined}

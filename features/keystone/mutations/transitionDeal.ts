@@ -139,7 +139,12 @@ async function transitionDealCommand(
         throw new Error('Vehicle is no longer available for this deal')
       }
       update.lockedAt = now
-      update.evidenceSnapshot = buildDealEvidenceSnapshot(deal)
+      // The submitting salesperson may not be allowed to read lender decisions; the selected offer is
+      // still part of the submitted worksheet, so take its id from the deal row itself.
+      update.evidenceSnapshot = buildDealEvidenceSnapshot({
+        ...deal,
+        selectedLenderDecision: rawDeal.selectedLenderDecisionId ? { id: rawDeal.selectedLenderDecisionId } : null,
+      })
     }
     const changed = await transactionContext.prisma.deal.updateMany({
       where: { id, rooftopId: authority.rooftopId, worksheetVersion: rawDeal.worksheetVersion, status: deal.status, updatedAt: new Date(deal.updatedAt) },

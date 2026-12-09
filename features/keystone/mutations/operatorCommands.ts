@@ -257,13 +257,14 @@ export async function reopenDealWorksheet(_root: unknown, { data }: any, context
 }
 
 export async function completeDealDelivery(_root: unknown, { data }: any, context: any) {
-  if (!context.session?.itemId || !permissions.canManageDeals({ session: context.session }) || !permissions.canManageFinancing({ session: context.session })) {
-    throw new Error('Deal and financing permissions are required for delivery')
+  // Sales staff hand the car over. Funding, the checklist and the customer acknowledgment are
+  // re-checked below, so completing a delivery needs deal permission, not F&I permission.
+  if (!context.session?.itemId || !permissions.canManageDeals({ session: context.session })) {
+    throw new Error('Deal permission is required for delivery')
   }
   const visible = await context.query.Deal.findOne({ where: { id: String(data.dealId || '') }, query: 'id rooftop { id }' })
   if (!visible?.rooftop?.id) throw new Error('Deal not found or not accessible')
   await assertSessionRooftopPermission(context, visible.rooftop.id, 'canManageDeals')
-  await assertSessionRooftopPermission(context, visible.rooftop.id, 'canManageFinancing')
   const expectedUpdatedAt = commandDate(data.expectedUpdatedAt)
   const expectedFundingUpdatedAt = commandDate(data.expectedFundingUpdatedAt)
   const expectedDeliveryCaseUpdatedAt = commandDate(data.expectedDeliveryCaseUpdatedAt)
@@ -274,7 +275,7 @@ export async function completeDealDelivery(_root: unknown, { data }: any, contex
     expectedDeliveryCaseUpdatedAt: expectedDeliveryCaseUpdatedAt.toISOString() }
   return context.transaction(async (tx: any) => {
     await lockDeal(tx, visible.id)
-    const authority = await currentDealAuthority(tx, context.session, visible.id, ['canManageDeals', 'canManageFinancing'])
+    const authority = await currentDealAuthority(tx, context.session, visible.id, ['canManageDeals'])
     const deal = await tx.prisma.deal.findUnique({ where: { id: visible.id }, include: { vehicle: true } })
     if (!deal?.vehicle || deal.rooftopId !== authority.rooftopId || deal.vehicle.rooftopId !== deal.rooftopId) throw new Error('Same-rooftop deal and vehicle are required')
     const header = await tx.prisma.domainAuditEvent.findUnique({ where: { eventKey }, select: { id: true, actorId: true, rooftopId: true, aggregateType: true, aggregateId: true, action: true } })

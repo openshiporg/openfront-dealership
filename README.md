@@ -1,4 +1,4 @@
-![openfront-dealership](.github/logo.svg)
+![openfront-dealership](https://github.com/user-attachments/assets/369c64ac-8a18-4881-9095-e530de4e6abb)
 
 ![Openfront Dealership](https://openship.org/og/openfront-dealership.png)
 

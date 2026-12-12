@@ -1,4 +1,5 @@
 import { keystoneContext } from '../../features/keystone/context'
+import { useMcpScopeGuard } from '../../features/keystone/mcp-oauth/guard'
 import { createYoga } from "graphql-yoga";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore
@@ -25,5 +26,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return keystoneContext.withRequest(req, res);
     },
     multipart: false,
+    // MCP OAuth scopes only narrow: read-only tokens can't mutate, no token can manage credentials.
+    plugins: [useMcpScopeGuard()],
   })(req, res);
 }

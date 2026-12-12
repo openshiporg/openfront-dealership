@@ -14,6 +14,8 @@
 
 import { User } from './User';
 import { Role } from './Role';
+import { OAuthApp } from './OAuthApp';
+import { OAuthToken } from './OAuthToken';
 import { Make } from './Make';
 import { Model } from './Model';
 import { Vehicle } from './Vehicle';
@@ -86,6 +88,8 @@ import { ApiKey } from './ApiKey';
 const rawModels = {
   User,
   Role,
+  OAuthApp,
+  OAuthToken,
   Make,
   Model,
   Vehicle,

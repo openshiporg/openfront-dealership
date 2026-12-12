@@ -13,6 +13,7 @@ import { authenticateApiKey, refreshHumanSession } from "./utils/requestAuthenti
 import { s3ForcePathStyle } from "./lib/s3-storage";
 import { pooledDatabaseUrl } from './database-url';
 import { throwKeystonePrismaErrors } from './lib/keystonePrismaErrors';
+import { withMcpBearerSessions } from "./mcp-oauth/session";
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -254,7 +255,8 @@ export default withAuth(
       isAccessAllowed: ({ session }) => permissions.canAccessDashboard({ session }),
       basePath: "/dashboard",
     },
-    session: statelessSessions(sessionConfig),
+    // MCP OAuth bearer tokens resolve to the approving user; everything else is unchanged.
+    session: withMcpBearerSessions(statelessSessions(sessionConfig)),
     graphql: {
       extendGraphqlSchema,
     },

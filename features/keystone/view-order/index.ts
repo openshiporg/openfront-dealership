@@ -7,8 +7,8 @@ export const VIEW_ORDER = [
   "select",
   "float",
   "checkbox",
+  "json",
   "image",
   "integer",
-  "virtual",
-  "json"
+  "virtual"
 ];

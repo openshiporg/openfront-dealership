@@ -747,19 +747,23 @@ textarea.sf-input {
 /* ---------- Sirius home ---------- */
 
 .sf-hero-title {
-  font-size: clamp(3rem, 5.2vw, 4.75rem);
-  line-height: 0.84;
-  letter-spacing: -0.025em;
+  max-width: 39rem;
+  font-size: clamp(2rem, 4vw, 3.625rem);
+  line-height: 0.99;
   font-stretch: 100%;
-  text-wrap: wrap;
+  color: var(--sf-bone);
 }
 
 .sf-hero-shade {
   position: absolute;
   inset: 0;
-  background:
-    linear-gradient(90deg, oklch(0.12 0.01 260 / 0.55) 0%, oklch(0.12 0.01 260 / 0.15) 45%, transparent 70%),
-    linear-gradient(180deg, transparent 70%, oklch(0.12 0.005 60 / 0.55) 100%);
+  background: linear-gradient(90deg, rgb(5 8 12 / 90%), rgb(5 8 12 / 60%) 42%, transparent 82%);
+}
+
+@media (max-width: 767px) {
+  .sf-hero-shade {
+    background: linear-gradient(110deg, rgb(5 8 12 / 86%), rgb(5 8 12 / 48%));
+  }
 }
 
 .sf-hero-search {
@@ -821,69 +825,31 @@ textarea.sf-input {
 }
 
 .sf-showroom-card {
-  position: relative;
-  display: block;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   overflow: hidden;
-  aspect-ratio: 478 / 241;
-  border-radius: var(--sf-radius-sm);
-  background: var(--sf-paper-3);
+  border: 1px solid var(--sf-rule);
+  border-radius: var(--sf-radius-lg);
+  background: var(--sf-paper);
 }
 
-.sf-showroom-card-shade {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, transparent 50%, oklch(0.1 0.004 60 / 0.75) 100%);
-}
-
-.sf-price-plate {
-  display: inline-block;
-  padding: 0.15rem 0.85rem;
-  background: oklch(0.14 0.003 60 / 0.9);
-  font-family: var(--sf-font-display);
-  font-weight: 800;
-  font-stretch: 100%;
-  font-size: 1rem;
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
-  color: var(--sf-ink);
-}
-
-/* Phone */
-
-.sf-phone-glow {
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 26rem;
-  opacity: 0.35;
-  filter: blur(14px) saturate(1.2);
-  -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent 100%);
-  mask-image: linear-gradient(180deg, #000 30%, transparent 100%);
-}
-
-.sf-phone-title {
-  font-size: 3.4rem;
-  line-height: 0.82;
-  letter-spacing: -0.02em;
-  font-stretch: 92%;
-  color: var(--sf-ink);
-}
-
-.sf-phone-title-small {
-  font-size: 1.75rem;
-  line-height: 1;
-  margin-top: 0.35em;
-  margin-right: 0.2em;
+.sf-showroom-card:focus-within {
+  border-color: var(--sf-accent);
 }
 
 .sf-line-field {
   display: flex;
-  flex: 1 1 0;
   align-items: center;
   gap: 0.4rem;
   min-width: 0;
   padding: 0 0.35rem;
-  border-bottom: 1.5px solid var(--sf-accent);
+  border-bottom: 1px solid var(--sf-rule-strong);
   color: var(--sf-ink-2);
+}
+
+.sf-line-field:focus-within {
+  border-color: var(--sf-accent);
 }
 
 .sf-line-field-input {
@@ -922,7 +888,7 @@ textarea.sf-input {
   justify-content: center;
   gap: 0.125rem;
   padding: 0.25rem;
-  border: 1px solid oklch(0.665 0.205 38 / 0.55);
+  color: var(--sf-ink);
   border-radius: var(--sf-radius-sm);
   font-size: 0.75rem;
   font-weight: 500;
@@ -937,7 +903,6 @@ textarea.sf-input {
   background: var(--sf-accent-soft);
 }
 
-.sf-showroom-row,
 .sf-visit-card {
   position: relative;
   display: flex;
@@ -952,7 +917,7 @@ textarea.sf-input {
   min-height: 7.5rem;
 }
 
-.sf-showroom-row-shade {
+.sf-visit-shade {
   position: absolute;
   inset: 0;
   background: linear-gradient(90deg, oklch(0.14 0.004 60 / 0.92) 0%, oklch(0.14 0.004 60 / 0.6) 38%, transparent 62%);

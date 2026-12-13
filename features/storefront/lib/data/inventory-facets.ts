@@ -7,13 +7,14 @@ export const GET_INVENTORY_OPTIONS = `
   query GetInventoryOptions($where: JSON, $orderBy: JSON, $take: Int, $skip: Int) {
     publicInventoryVehicles(where: $where, orderBy: $orderBy, take: $take, skip: $skip) {
       totalCount
-      items { id stockNumber year make model trim price }
+      items { id stockNumber year make model trim price status }
     }
   }
 `
 
 export type InventoryOption = {
   id: string
+  status?: string
   stockNumber: string | null
   year: number | null
   make: string | null

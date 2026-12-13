@@ -14,6 +14,7 @@ import { useStorefrontBusiness } from '../components/StorefrontBusinessProvider'
 import { customerRequestReference } from '../lib/customerRequests'
 import { fillBlankFields, useCustomerPrefill } from '../lib/useCustomerPrefill'
 import { fetchListedInventoryOptions, type InventoryOption } from '../lib/data/inventory-facets'
+import { vehicleStatus } from '../lib/vehicleStatus'
 import { formatPrice } from '../lib/format'
 import { DEFAULT_TEST_DRIVE_SLOTS, closedDayLabel, dayAvailability, localDateString } from '../lib/bookingSlots'
 import {
@@ -89,6 +90,7 @@ export function TestDrivePage() {
   }, [formData.vehicleId])
 
   const optionLabel = (item: InventoryOption) => [
+    item.status && item.status !== 'available' ? vehicleStatus(item.status).label : null,
     [item.year, item.make, item.model, item.trim].filter(Boolean).join(' '),
     item.stockNumber ? `Stock ${item.stockNumber}` : null,
     item.price ? formatPrice(item.price, business.currencyCode) : null,
@@ -192,7 +194,14 @@ export function TestDrivePage() {
       ]}
     >
       {selectedVehicle ? (
-        <StickerVehicle vehicle={selectedVehicle} label="Vehicle" />
+        <>
+          <StickerVehicle vehicle={selectedVehicle} label="Vehicle" />
+          {(selectedVehicle.status === 'reserved' || selectedVehicle.status === 'hold') && (
+            <p className="sf-eyebrow px-4 py-2" style={{ color: 'var(--sf-warn)' }}>
+              {vehicleStatus(selectedVehicle.status).label}
+            </p>
+          )}
+        </>
       ) : (
         <div className="flex items-center justify-between gap-3 border-b border-dashed px-4 py-3" style={{ borderColor: 'var(--sf-rule)' }}>
           <span className="sf-eyebrow">Vehicle</span>
@@ -265,6 +274,11 @@ export function TestDrivePage() {
                 ]}
               />
             </Field>
+            {selectedVehicle && (selectedVehicle.status === 'reserved' || selectedVehicle.status === 'hold') && (
+              <p role="status" className="mt-2 text-sm" style={{ color: 'var(--sf-warn)' }}>
+                {vehicleStatus(selectedVehicle.status).label}. The dealership will confirm availability for your test drive.
+              </p>
+            )}
             {inventoryError && (
               <p className="sf-muted mt-2 text-[length:var(--sf-text-sm)]" role="status">Inventory list unavailable.</p>
             )}

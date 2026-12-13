@@ -93,7 +93,7 @@ export function VehicleCard({
               </Link>
             </h3>
             <p className="sf-muted mt-1 text-[length:var(--sf-text-sm)]">
-              <span className="sr-only">{status.label}. </span>
+              <span>{status.label}{vehicle.trim && ' · '}</span>
               {vehicle.trim}
             </p>
           </div>
@@ -132,30 +132,34 @@ export function VehicleCard({
         ) : (
           <VehiclePhotoPlaceholder />
         )}
-        <span className="sf-chip sf-chip-dark absolute left-2.5 top-2.5">{vehicleConditionLabel(vehicle.condition)}</span>
+        <div className="absolute left-2.5 top-2.5 flex flex-wrap gap-2">
+          <span className="sf-chip sf-chip-dark">{vehicleConditionLabel(vehicle.condition)}</span>
+          {(vehicle.status === 'reserved' || vehicle.status === 'hold') && (
+            <span className="sf-chip sf-chip-dark" style={{ color: 'var(--sf-warn)' }}>{status.label}</span>
+          )}
+        </div>
         <span className="sf-stall absolute bottom-2.5 left-2.5">#{vehicle.stockNumber}</span>
         {representative && <span className="sf-chip sf-chip-dark absolute bottom-2.5 right-2.5">Representative photo</span>}
       </Link>
 
       <div className="flex flex-1 flex-col pt-3">
-        <div className="flex flex-1 items-start justify-between gap-4">
+        <div className="flex-1">
           <div className="min-w-0">
-            <h3 className="sf-heading min-w-0 text-[1.0625rem] uppercase leading-[1.1]" style={{ letterSpacing: '0.005em', fontStretch: '100%' }}>
+            <h3 className="sf-heading min-w-0 text-balance text-lg leading-tight" style={{ letterSpacing: '0.005em', fontStretch: '100%' }}>
               <Link href={href} className="hover:text-[var(--sf-accent)]">{name}</Link>
             </h3>
             <p className="sf-muted min-h-[1.5em] truncate text-[length:var(--sf-text-sm)]">{vehicle.trim}</p>
           </div>
-          <p className="sf-price shrink-0 pt-0.5 text-[length:var(--sf-text-xl)]">{formatPrice(vehicle.price, currencyCode)}</p>
         </div>
 
-        <dl className="mt-3 grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_auto] border-y text-[length:var(--sf-text-xs)]" style={{ borderColor: 'var(--sf-rule)' }}>
+        <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)_auto] border-y text-[length:var(--sf-text-xs)]" style={{ borderColor: 'var(--sf-rule)' }}>
           <div className="min-w-0 py-2 pr-2">
             <dt className="sf-faint">Miles</dt>
-            <dd className="sf-figure truncate text-[length:var(--sf-text-sm)]">{formatMileage(vehicle.mileage)}</dd>
+            <dd className="sf-figure whitespace-nowrap text-[length:var(--sf-text-sm)]">{formatMileage(vehicle.mileage)}</dd>
           </div>
           <div className="min-w-0 border-l py-2 pl-3 pr-2" style={{ borderColor: 'var(--sf-rule)' }}>
             <dt className="sf-faint">Color</dt>
-            <dd className="line-clamp-2 break-words leading-snug text-[length:var(--sf-text-sm)]" title={vehicle.color || undefined}>{vehicle.color || 'Not listed'}</dd>
+            <dd className="line-clamp-2 min-h-[2lh] break-words leading-snug text-[length:var(--sf-text-sm)]" title={vehicle.color || undefined}>{vehicle.color || 'Not listed'}</dd>
           </div>
           <div className="border-l py-2 pl-3" style={{ borderColor: 'var(--sf-rule)' }}>
             <dt className="sf-faint">Status</dt>
@@ -166,8 +170,9 @@ export function VehicleCard({
           </div>
         </dl>
 
-        <div className="flex items-center justify-between gap-3 pt-3">
-          <PhotoAttribution src={imageUrl} className="min-w-0" />
+        <PhotoAttribution src={imageUrl} className="min-w-0" />
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3">
+          <p className="sf-price text-[length:var(--sf-text-xl)] [overflow-wrap:anywhere]">{formatPrice(vehicle.price, currencyCode)}</p>
           {compareButton && <div className="ml-auto shrink-0">{compareButton}</div>}
         </div>
         {compareFull && <p role="status" className="sf-muted mt-2 text-[length:var(--sf-text-xs)]">Compare holds 4 vehicles.</p>}

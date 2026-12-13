@@ -240,7 +240,7 @@ export function VehicleDetailPageClient({ id, initialState }: { id: string; init
   const images = vehicle.images ?? []
   const features = parseVehicleFeatures(vehicle.features)
   const title = vehicleTitle(vehicle)
-  const name = `${vehicle.year} ${vehicle.make} ${vehicle.model}`
+  const held = vehicle.status === 'reserved' || vehicle.status === 'hold'
   const status = vehicleStatus(vehicle.status)
   const conditionLabel = vehicleConditionLabel(vehicle.condition)
   const hasPublicPrice = typeof vehicle.price === 'number' && Number.isFinite(vehicle.price) && vehicle.price >= 0
@@ -299,16 +299,18 @@ export function VehicleDetailPageClient({ id, initialState }: { id: string; init
           </div>
 
           <aside className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
-            <p className="sf-eyebrow sf-eyebrow-accent flex items-center gap-2">
-              <span className="sf-dot" data-tone={status.tone} aria-hidden="true" />
-              {status.label}
-            </p>
-            <h1 className="mt-2 flex flex-wrap items-start gap-3">
-              <span className="sf-display text-[2.25rem] leading-[0.9] xl:text-[2.75rem]" style={{ fontStretch: '100%', letterSpacing: '-0.015em' }}>{name}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="sf-eyebrow flex items-center gap-2 rounded border border-[var(--sf-rule-strong)] px-3 py-1.5" style={{ color: held ? 'var(--sf-warn)' : 'var(--sf-ink)' }}>
+                <span className="sf-dot" data-tone={status.tone} aria-hidden="true" />
+                {status.label}
+              </p>
+              <span className="sf-muted text-sm">{conditionLabel} · {formatMileage(vehicle.mileage)}</span>
+            </div>
+            <h1 className="sf-display mt-4 text-[2rem] xl:text-[2.5rem]" style={{ fontStretch: '100%', lineHeight: 1 }}>
+              <span className="sf-muted mb-1 block text-lg font-semibold">{vehicle.year} {vehicle.make}</span>
+              {vehicle.model}
             </h1>
-            <p className="sf-muted sf-caps mt-2 text-[length:var(--sf-text-md)]">
-              {vehicle.trim}
-            </p>
+            {vehicle.trim && <p className="sf-muted mt-2 text-base [overflow-wrap:anywhere]">{vehicle.trim}</p>}
 
             <div className="mt-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-y py-4" style={{ borderColor: 'var(--sf-rule-strong)' }}>
               <p className="sf-price text-[2.375rem] md:text-[2.75rem]">{displayPrice}</p>
@@ -324,13 +326,18 @@ export function VehicleDetailPageClient({ id, initialState }: { id: string; init
               </div>
             ) : (
               <div ref={actionsRef} className="mt-5 space-y-2">
+                {held && (
+                  <p className="sf-muted mb-3 text-sm">
+                    {status.label}. The dealership will confirm availability for your test drive.
+                  </p>
+                )}
                 <button
                   ref={testDriveOpenerRef}
                   type="button"
                   onClick={() => openLead('test-drive', testDriveOpenerRef)}
                   className="sf-btn sf-btn-primary sf-btn-block"
                 >
-                  Schedule test drive
+                  {held ? 'Request test drive' : 'Schedule test drive'}
                 </button>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -498,6 +505,7 @@ export function VehicleDetailPageClient({ id, initialState }: { id: string; init
           className="mx-auto grid max-w-md grid-cols-4 gap-1.5 rounded-[var(--sf-radius-md)] border p-1.5"
           style={{ background: 'var(--sf-paper)', borderColor: 'var(--sf-rule)', boxShadow: 'var(--sf-shadow-float)' }}
         >
+          {held && <p className="sf-eyebrow col-span-4 text-center" style={{ color: 'var(--sf-warn)' }}>{status.label} · {vehicle.year} {vehicle.make} {vehicle.model}</p>}
           <button
             ref={barContactOpenerRef}
             type="button"

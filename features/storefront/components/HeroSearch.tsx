@@ -90,14 +90,14 @@ export function HeroSearch() {
   )
 }
 
-// Phone: three underlined fields and a square orange search button on one row.
+// Keep the full query visible above the two phone filters.
 export function HeroSearchCompact() {
   const { currencyCode } = useStorefrontBusiness()
   const s = useHeroSearch()
 
   return (
-    <form onSubmit={s.onSubmit} role="search" aria-label="Search inventory" className="flex items-stretch gap-1">
-      <label className="sf-line-field">
+    <form onSubmit={s.onSubmit} role="search" aria-label="Search inventory" className="sf-hero-search grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 rounded-[var(--sf-radius-lg)] p-2">
+      <label className="sf-line-field col-span-3">
         <Search className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
         <span className="sr-only">Year, make or model</span>
         <input
@@ -105,14 +105,14 @@ export function HeroSearchCompact() {
           enterKeyHint="search"
           value={s.query}
           onChange={(e) => s.setQuery(e.target.value)}
-          placeholder="Any make"
+          placeholder="Year, make or model"
           className="sf-line-field-input"
         />
       </label>
       <label className="sf-line-field">
         <CarFront className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
         <span className="sr-only">Condition</span>
-        <PlatformSelect aria-label="Condition" value={s.condition} onValueChange={s.setCondition} className="sf-line-field-input sf-line-trigger" options={[{ value: '', label: 'Any type' }, ...CONDITIONS.slice(1)]} />
+        <PlatformSelect aria-label="Condition" value={s.condition} onValueChange={s.setCondition} className="sf-line-field-input sf-line-trigger" options={[{ value: '', label: 'Condition' }, ...CONDITIONS.slice(1)]} />
       </label>
       <label className="sf-line-field">
         <Tag className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />

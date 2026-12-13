@@ -6,7 +6,7 @@ import { GET_VEHICLES, GET_VEHICLES_COUNT } from '@/features/storefront/lib/data
 import { Vehicle } from '@/features/storefront/lib/types'
 import { Container } from '../components/Container'
 import { HeroSearch, HeroSearchCompact } from '../components/HeroSearch'
-import { ShowroomCard, ShowroomRow } from '../components/ShowroomCard'
+import { ShowroomCard } from '../components/ShowroomCard'
 import { loadHomeQuery, selectHomeFeaturedVehicles, selectHomeInventoryCount } from '../lib/data/home-inventory'
 import { loadStorefrontBusiness } from '../lib/data/storefront-business'
 import { createStorefrontBusiness, type StorefrontBusiness } from '../lib/business'
@@ -18,7 +18,8 @@ async function getFeaturedVehicles() {
     () => fetchGraphQL<unknown>(GET_VEHICLES, {
       where: { status: { equals: 'available' } },
       orderBy: [{ year: 'desc' }],
-      take: 3,
+      // The public list includes held vehicles. Prefer bookable cars on the first page.
+      take: 12,
     }),
     selectHomeFeaturedVehicles<Vehicle>,
   )
@@ -85,7 +86,10 @@ export async function HomePage() {
     loadStorefrontBusiness(),
   ])
   const business = settings.status === 'ready' ? settings.business : createStorefrontBusiness()
-  const vehicles = featured.status === 'ready' ? featured.value.slice(0, 3) : []
+  const vehicles = featured.status === 'ready' ? featured.value
+    .slice()
+    .sort((a, b) => Number(b.status === 'available') - Number(a.status === 'available'))
+    .slice(0, 3) : []
   const count = inventoryCount.status === 'ready' ? inventoryCount.value : null
   const copy = heroCopy(business)
   const inventoryState = featured.status === 'unavailable' ? 'unavailable' : vehicles.length === 0 ? 'empty' : null
@@ -93,46 +97,48 @@ export async function HomePage() {
 
   return (
     <div className="sf-home" data-flush-end>
-      {/* ---------- Desktop and tablet ---------- */}
-      <section className="relative hidden overflow-hidden md:block">
-        <Image src={HERO_PHOTO} alt="" fill priority sizes="100vw" className="object-cover object-[60%_55%]" />
+      <section className="relative overflow-hidden">
+        <Image src={HERO_PHOTO} alt="" fill priority sizes="100vw" className="object-cover object-[78%_55%] md:object-[60%_55%]" />
         <span className="sf-hero-shade" aria-hidden="true" />
-        <Container className="relative flex min-h-[26.25rem] flex-col pb-[1.125rem] pt-[3.25rem]">
+        <Container className="relative py-6 md:pb-6 md:pt-10">
           <h1 className="sf-display sf-hero-title">
-            <span className="block max-w-[40rem]" style={{ color: 'var(--sf-bone)' }}>{copy.lead}</span>
-            {copy.accent && <span className="block" style={{ color: 'var(--sf-accent)' }}>{copy.accent}</span>}
+            {copy.lead}
+            {copy.accent && <span className="block text-[var(--sf-accent)]">{copy.accent}</span>}
           </h1>
-          {copy.sub && (
-            <p className="mt-4 max-w-[46rem] text-[0.8125rem] font-medium uppercase" style={{ color: 'var(--sf-ink)' }}>
-              {copy.sub}
-            </p>
-          )}
-          <div className="mt-auto pt-5">
-            <HeroSearch />
-          </div>
+          {copy.sub && <p className="mt-3 max-w-lg text-sm leading-relaxed md:text-base">{copy.sub}</p>}
+          <div className="mt-8 hidden md:block"><HeroSearch /></div>
+          <div className="mt-5 md:hidden"><HeroSearchCompact /></div>
         </Container>
       </section>
 
-      <section className="hidden pt-3 md:block">
+      <section className="pb-6 md:pt-4">
         <Container>
-          <h2 className="mb-3 flex items-center gap-4">
-            <Link href="/inventory" className="sf-caps inline-flex items-center gap-4 text-[0.875rem] font-medium hover:text-[var(--sf-accent)]">
-              Inventory
-              {count !== null && <span className="sr-only">, {count} vehicles</span>}
-              <ChevronRight className="size-4" style={{ color: 'var(--sf-accent)' }} aria-hidden="true" />
+          <nav aria-label="Shopping tools" className="grid grid-cols-3 gap-2 border-b border-[var(--sf-rule)] py-2 md:hidden">
+            {QUICK.map(({ href, label, icon: Icon }) => (
+              <Link key={href} href={href} className="sf-quick-tile">
+                <Icon className="size-5" strokeWidth={1.6} aria-hidden="true" />
+                {label}
+              </Link>
+            ))}
+          </nav>
+          <div className="my-3 flex flex-wrap items-center justify-between gap-x-3">
+            <h2 className="sf-heading text-2xl md:text-3xl">Featured vehicles</h2>
+            <Link href="/inventory" className="sf-caps inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-[var(--sf-accent)] hover:underline">
+              View all{count !== null && count > 0 ? ` (${count})` : ''}
+              <ChevronRight className="size-4" aria-hidden="true" />
             </Link>
-          </h2>
+          </div>
           {inventoryState ? (
             <InventoryState state={inventoryState} />
           ) : (
-            <div className="grid grid-cols-2 gap-5 lg:grid-cols-3 lg:gap-[1.25rem]">
+            <div className="grid gap-5 md:grid-cols-3">
               {vehicles.map((vehicle, index) => (
                 <ShowroomCard key={vehicle.id} vehicle={vehicle} currencyCode={business.currencyCode} priority={index < 3} />
               ))}
             </div>
           )}
 
-          <div className="mt-4 grid grid-cols-3 border-t py-5" style={{ borderColor: 'var(--sf-rule)' }}>
+          <div className="mt-8 hidden grid-cols-3 border-t pt-6 md:grid" style={{ borderColor: 'var(--sf-rule)' }}>
             {STRIP.map((item, index) => (
               <div key={item.href} className={`min-w-0 ${index > 0 ? 'border-l pl-11' : ''}`} style={{ borderColor: 'var(--sf-rule)' }}>
                 <h3 className="sf-caps text-[0.875rem] font-medium">{item.title}</h3>
@@ -143,62 +149,10 @@ export async function HomePage() {
               </div>
             ))}
           </div>
-        </Container>
-      </section>
-
-      {/* ---------- Phone ---------- */}
-      <section className="relative overflow-hidden pb-8 md:hidden">
-        <span className="sf-phone-glow" aria-hidden="true">
-          {/* Drawn blurred at a third opacity, so a thumbnail-sized source looks the same and lands first. */}
-          <Image src={HERO_PHOTO} alt="" fill priority sizes="160px" className="object-cover object-[45%_70%]" />
-        </span>
-        <Container className="relative">
-          <h1 className="sf-display sf-phone-title mx-auto mt-2 w-fit" aria-label={`Driven by you. ${business.fullName}`}>
-            <span className="block">Driven</span>
-            <span className="flex items-start">
-              <span className="sf-phone-title-small">By</span>
-              <span>You</span>
-            </span>
-          </h1>
-
-          <p className="sf-eyebrow sf-eyebrow-accent mt-3 font-bold">Find your next ride</p>
-          <div className="mt-2">
-            <HeroSearchCompact />
-          </div>
-
-          <nav aria-label="Shopping tools" className="mt-4 grid grid-cols-3 gap-2 px-3">
-            {QUICK.map(({ href, label, icon: Icon }) => (
-              <Link key={href} href={href} className="sf-quick-tile">
-                <Icon className="size-5" strokeWidth={1.4} aria-hidden="true" />
-                <span>{label}</span>
-              </Link>
-            ))}
-          </nav>
-
-          <div className="mt-5 flex items-end gap-3">
-            <div className="min-w-0">
-              <p className="sf-eyebrow sf-eyebrow-accent" style={{ letterSpacing: '0.04em' }}>Inventory</p>
-              <h2 className="sf-display whitespace-nowrap text-[1.1875rem] leading-none" style={{ fontStretch: '80%' }}>Real cars. Real deals.</h2>
-            </div>
-            <span className="mb-1 h-px min-w-4 flex-1" style={{ background: 'var(--sf-accent)' }} aria-hidden="true" />
-            <Link href="/inventory" className="sf-caps inline-flex min-h-11 shrink-0 items-center gap-1 text-[0.8125rem] font-medium" style={{ color: 'var(--sf-accent)' }}>
-              View all
-              <ChevronRight className="size-4" aria-hidden="true" />
-            </Link>
-          </div>
-
-          <div className="mt-3 space-y-2.5">
-            {inventoryState ? (
-              <InventoryState state={inventoryState} />
-            ) : (
-              vehicles.map((vehicle, index) => (
-                <ShowroomRow key={vehicle.id} vehicle={vehicle} currencyCode={business.currencyCode} priority={index < 2} />
-              ))
-            )}
-
+          <div className="mt-6 md:hidden">
             <section className="sf-visit-card" aria-labelledby="home-visit">
               <Image src={HERO_PHOTO} alt="" fill sizes="(max-width: 767px) 100vw, 1px" className="object-cover object-[88%_60%]" />
-              <span className="sf-showroom-row-shade" aria-hidden="true" />
+              <span className="sf-visit-shade" aria-hidden="true" />
               <div className="relative max-w-[70%] px-4 py-3">
                 <h2 id="home-visit" className="sf-display text-[1.25rem] leading-[0.95]" style={{ fontStretch: '100%' }}>
                   <span className="block" style={{ color: 'var(--sf-accent)' }}>{city ? `Visit ${city}` : 'Visit us'}</span>
@@ -216,9 +170,7 @@ export async function HomePage() {
               </div>
             </section>
           </div>
-
         </Container>
-
       </section>
     </div>
   )

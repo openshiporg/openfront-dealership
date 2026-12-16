@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useMemo, useState, type FormEvent } from 'react'
+import { Fragment, useMemo, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { Plus, RefreshCw, Search } from 'lucide-react'
 import { Input } from '@/components/ui/input'
@@ -165,10 +165,20 @@ export function TestDriveDeskPageClient({
   const [noShowError, setNoShowError] = useState<string | null>(null)
   const [expandedKey, setExpandedKey] = useState<string | null>(null)
 
+  const vehicleRequest = useRef(0)
   const openSchedule = async () => {
+    const request = ++vehicleRequest.current
+    setVehicleOptions([])
     setScheduleError(null)
     setSchedule({ values: { ...EMPTY_SCHEDULE }, idempotencyKey: `desk-test-drive:${crypto.randomUUID()}` })
-    const response = await getTestDriveVehicles()
+    let response
+    try {
+      response = await getTestDriveVehicles()
+    } catch {
+      if (request === vehicleRequest.current) setScheduleError('Could not load vehicles. Close and reopen to retry.')
+      return
+    }
+    if (request !== vehicleRequest.current) return
     if (response.success && response.data) {
       const options = response.data.vehicles.map(vehicle => ({
         value: vehicle.id,
@@ -728,6 +738,7 @@ export function TestDriveDeskPageClient({
           onSubmit={submitSchedule}
           onOpenChange={open => {
             if (!open) {
+              vehicleRequest.current++
               setSchedule(null)
               setScheduleError(null)
             }

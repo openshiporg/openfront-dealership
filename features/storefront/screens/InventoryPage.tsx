@@ -232,12 +232,27 @@ export function InventoryPage({ initial }: { initial?: InitialInventory | null }
   const totalPages = Math.ceil(totalCount / itemsPerPage)
   const firstVisiblePage = Math.min(Math.max(1, currentPage - 2), Math.max(1, totalPages - 4))
   const visiblePageCount = Math.min(5, totalPages)
-  const withCurrent = (options: string[], current: string) =>
-    current && !options.some((option) => option.toLowerCase() === current.toLowerCase()) ? [current, ...options] : options
-  const makeOptions = withCurrent(facets?.makes ?? [], filters.make)
-  const modelOptions = withCurrent(facets ? facetModels(facets, filters.make) : [], filters.model)
+  // The query matches case-insensitively, but PlatformSelect needs an exact option value.
+  // Resolve only the display value; keep the original query for chips, links and requests.
+  const facetSelection = (options: string[], current: string) => {
+    const match = options.find(option => option === current)
+      ?? options.find(option => option.toLowerCase() === current.toLowerCase())
+    return {
+      value: match ?? current,
+      options: current && !match ? [current, ...options] : options,
+    }
+  }
+  const makeSelection = facetSelection(facets?.makes ?? [], filters.make)
+  const modelSelection = facetSelection(facets ? facetModels(facets, filters.make) : [], filters.model)
   const currentYear = new Date().getFullYear()
-  const years = Array.from({ length: 20 }, (_, i) => currentYear - i)
+  const years = Array.from({ length: 20 }, (_, i) => String(currentYear - i))
+  // Home search also accepts model years outside the default rolling window.
+  const yearOptions = (current: string) => {
+    const values = /^\d{4}$/.test(current) && !years.includes(current)
+      ? [...years, current].sort().reverse()
+      : years
+    return values.map(value => ({ value, label: value }))
+  }
 
   const { currencyCode } = useStorefrontBusiness()
   const sheetRef = useRef<HTMLElement>(null)
@@ -445,20 +460,20 @@ export function InventoryPage({ initial }: { initial?: InitialInventory | null }
                   <label htmlFor="inventory-make" className="sf-label">Make</label>
                   <PlatformSelect
                     id="inventory-make"
-                    value={filters.make}
+                    value={makeSelection.value}
                     onValueChange={(value) => handleFilterChange('make', value)}
                     className="sf-input sf-trigger"
-                    options={[{ value: '', label: facets ? 'Any' : 'Loading' }, ...makeOptions.map((make) => ({ value: make, label: make }))]}
+                    options={[{ value: '', label: facets ? 'Any' : 'Loading' }, ...makeSelection.options.map((make) => ({ value: make, label: make }))]}
                   />
                 </div>
                 <div className="min-w-0">
                   <label htmlFor="inventory-model" className="sf-label">Model</label>
                   <PlatformSelect
                     id="inventory-model"
-                    value={filters.model}
+                    value={modelSelection.value}
                     onValueChange={(value) => handleFilterChange('model', value)}
                     className="sf-input sf-trigger"
-                    options={[{ value: '', label: facets ? 'Any' : 'Loading' }, ...modelOptions.map((model) => ({ value: model, label: model }))]}
+                    options={[{ value: '', label: facets ? 'Any' : 'Loading' }, ...modelSelection.options.map((model) => ({ value: model, label: model }))]}
                   />
                 </div>
               </div>
@@ -472,14 +487,14 @@ export function InventoryPage({ initial }: { initial?: InitialInventory | null }
                     onValueChange={(value) => handleFilterChange('yearMin', value)}
                     className="sf-input sf-trigger sf-figure"
                     aria-label="Minimum year"
-                    options={[{ value: '', label: 'Min' }, ...years.map((y) => ({ value: String(y), label: String(y) }))]}
+                    options={[{ value: '', label: 'Min' }, ...yearOptions(filters.yearMin)]}
                   />
                   <PlatformSelect
                     value={filters.yearMax}
                     onValueChange={(value) => handleFilterChange('yearMax', value)}
                     className="sf-input sf-trigger sf-figure"
                     aria-label="Maximum year"
-                    options={[{ value: '', label: 'Max' }, ...years.map((y) => ({ value: String(y), label: String(y) }))]}
+                    options={[{ value: '', label: 'Max' }, ...yearOptions(filters.yearMax)]}
                   />
                 </div>
               </div>

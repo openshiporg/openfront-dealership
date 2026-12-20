@@ -43,7 +43,7 @@ const emptyForm = {
   website: '',
 }
 
-export function VehicleDetailPageClient({ id, initialState }: { id: string; initialState: VehicleDetailPageState }) {
+export function VehicleDetailPageClient({ id, initialState, fromCompare = false }: { id: string; initialState: VehicleDetailPageState; fromCompare?: boolean }) {
   const business = useStorefrontBusiness()
   const [loadState, setLoadState] = useState<VehicleDetailPageState>(initialState)
   const [retryToken, setRetryToken] = useState(0)
@@ -222,7 +222,7 @@ export function VehicleDetailPageClient({ id, initialState }: { id: string; init
             <button type="button" onClick={retryVehicleLoad} className="sf-btn sf-btn-primary">
               Retry
             </button>
-            <Link href="/inventory" className="sf-btn sf-btn-ghost">Back to inventory</Link>
+            <Link href={fromCompare ? '/compare' : '/inventory'} className="sf-btn sf-btn-ghost">{fromCompare ? 'Back to comparison' : 'Back to inventory'}</Link>
           </div>
         </div>
       </Container>
@@ -274,9 +274,9 @@ export function VehicleDetailPageClient({ id, initialState }: { id: string; init
     <>
       <nav aria-label="Breadcrumb" className="border-b" style={{ borderColor: 'var(--sf-rule)' }}>
         <Container className="flex min-h-11 items-center gap-1.5 text-[length:var(--sf-text-sm)]">
-          <Link href="/inventory" className="sf-muted inline-flex min-h-11 shrink-0 items-center gap-1 hover:text-[var(--sf-accent)]">
+          <Link href={fromCompare ? '/compare' : '/inventory'} className="sf-muted inline-flex min-h-11 shrink-0 items-center gap-1 hover:text-[var(--sf-accent)]">
             <ChevronLeft className="size-4 sm:hidden" aria-hidden="true" />
-            Inventory
+            {fromCompare ? 'Compare vehicles' : 'Inventory'}
           </Link>
           <ChevronRight className="sf-faint hidden size-3.5 shrink-0 sm:block" aria-hidden="true" />
           <span className="sf-faint hidden min-w-0 truncate sm:block" aria-current="page">{title}</span>

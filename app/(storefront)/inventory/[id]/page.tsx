@@ -18,7 +18,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return settings.status === 'ready' ? vehicleMetadata(settings.business, result.vehicle) : { title: vehicleTitle(result.vehicle) }
 }
 
-export default async function Page({ params }: Props) {
+export default async function Page({ params, searchParams }: Props & { searchParams?: Promise<{ from?: string | string[] }> }) {
   const { id } = await params
-  return <VehicleDetailPage id={id} />
+  return <VehicleDetailPage id={id} fromCompare={(await searchParams)?.from === 'compare'} />
 }

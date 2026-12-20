@@ -166,7 +166,10 @@ export function TestDriveDeskPageClient({
   const [expandedKey, setExpandedKey] = useState<string | null>(null)
 
   const vehicleRequest = useRef(0)
+  const submittingSchedule = useRef(false)
   const openSchedule = async () => {
+    if (submittingSchedule.current) return
+    setNotice(null)
     const request = ++vehicleRequest.current
     setVehicleOptions([])
     setScheduleError(null)
@@ -194,26 +197,34 @@ export function TestDriveDeskPageClient({
 
   const submitSchedule = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!schedule) return
+    if (!schedule || submittingSchedule.current) return
     const values = schedule.values
     const match = (values.scheduledAt || '').match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/)
     if (!match) { setScheduleError('Date and time are required'); return }
     if (!values.vehicleId) { setScheduleError('Vehicle is required'); return }
+    submittingSchedule.current = true
     setScheduleBusy(true)
     setScheduleError(null)
-    const response = await scheduleTestDrive({
-      customerName: values.customerName.trim(),
-      customerEmail: values.customerEmail.trim(),
-      customerPhone: values.customerPhone.trim(),
-      preferredDate: match[1],
-      preferredTime: match[2],
-      vehicleId: values.vehicleId,
-      idempotencyKey: schedule.idempotencyKey,
-    })
-    setScheduleBusy(false)
-    if (!response.success) {
-      setScheduleError(response.error || 'Unable to schedule test drive')
+    try {
+      const response = await scheduleTestDrive({
+        customerName: values.customerName.trim(),
+        customerEmail: values.customerEmail.trim(),
+        customerPhone: values.customerPhone.trim(),
+        preferredDate: match[1],
+        preferredTime: match[2],
+        vehicleId: values.vehicleId,
+        idempotencyKey: schedule.idempotencyKey,
+      })
+      if (!response.success) {
+        setScheduleError(response.error || 'Unable to schedule test drive')
+        return
+      }
+    } catch {
+      setScheduleError('Booking unconfirmed. Check with the dealership before submitting again.')
       return
+    } finally {
+      submittingSchedule.current = false
+      setScheduleBusy(false)
     }
     setSchedule(null)
     setNotice('Test drive scheduled')
@@ -734,10 +745,10 @@ export function TestDriveDeskPageClient({
           error={scheduleError}
           busy={scheduleBusy}
           submitLabel="Schedule"
-          onValuesChange={values => setSchedule(current => (current ? { ...current, values } : null))}
+          onValuesChange={values => { if (!submittingSchedule.current) setSchedule(current => (current ? { ...current, values } : null)) }}
           onSubmit={submitSchedule}
           onOpenChange={open => {
-            if (!open) {
+            if (!open && !submittingSchedule.current) {
               vehicleRequest.current++
               setSchedule(null)
               setScheduleError(null)

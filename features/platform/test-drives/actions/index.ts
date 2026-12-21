@@ -1,6 +1,8 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { getDealershipTimeZone } from '../../lib/dealershipTimeZone'
+import { zonedDayBounds } from '../../crm/lib/leadOptions'
 
 import { keystoneClient } from '@/features/dashboard/lib/keystoneClient'
 
@@ -20,10 +22,64 @@ export type TestDrive = {
 
 const TEST_DRIVES_PATH = '/dashboard/platform/test-drives'
 
-export async function getTestDrives() {
-  return keystoneClient<{ testDrives: TestDrive[] }>(`
-    query TestDriveDesk {
-      testDrives(orderBy: { scheduledTime: asc }, take: 200) {
+export type QueueFilter = 'today' | 'upcoming' | 'past-due' | 'completed' | 'no-show' | 'cancelled' | 'all'
+export type DeskOptions = { filter?: QueueFilter; sort?: string; search?: string; page?: number; deckPage?: number; asOf?: number }
+export type DeskData = {
+  testDrives: TestDrive[]; deck: TestDrive[]; deckCount: number; total: number
+  today: number; upcoming: number; pastDue: number; completed: number; noShow: number; cancelled: number; all: number
+  asOf: number; pageSize: number; timeZone: string
+}
+
+const PAGE_SIZE = 50
+export async function getTestDrives({ filter = 'upcoming', sort = 'scheduled', search = '', page = 0, deckPage = 0, asOf = Date.now() }: DeskOptions = {}) {
+  const invalid = { success: false as const, error: 'Invalid test drive filters.' }
+  if (![page, deckPage].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 40_000_000) ||
+      !Number.isSafeInteger(asOf) || asOf <= 0 || asOf > Date.now() || typeof search !== 'string' || search.length > 120 ||
+      typeof filter !== 'string' || !['scheduled', 'recent'].includes(sort)) return invalid
+  const timeZone = await getDealershipTimeZone()
+  const { start, end } = zonedDayBounds(timeZone, asOf)
+  const instant = new Date(asOf).toISOString()
+  const live = { cancelledAt: { equals: null } }
+  const open = { ...live, completed: { equals: false }, noShow: { equals: false } }
+  const queues = {
+    today: { scheduledTime: { gte: start, lt: end } },
+    upcoming: { ...open, scheduledTime: { gte: instant } },
+    'past-due': { ...open, scheduledTime: { lt: instant } },
+    completed: { ...live, completed: { equals: true }, noShow: { equals: false } },
+    'no-show': { ...live, noShow: { equals: true } },
+    cancelled: { cancelledAt: { not: { equals: null } } },
+    all: {},
+  }
+  if (!Object.prototype.hasOwnProperty.call(queues, filter)) return invalid
+  const terms = search.trim().split(/\s+/).filter(Boolean)
+  if (terms.length > 12) return invalid
+  const matches = terms.map(term => {
+    const text = { contains: term.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' }
+    return { OR: [
+      { lead: { firstName: text } }, { lead: { lastName: text } },
+      { vehicle: { make: text } }, { vehicle: { model: text } },
+      { vehicle: { stockNumber: text } }, { vehicle: { vin: text } },
+      ...(/^\d{4}$/.test(term) ? [{ vehicle: { year: { equals: Number(term) } } }] : []),
+    ] }
+  })
+  // Keep the request-authenticated Keystone filters on both lists and every count.
+  const response = await keystoneClient<Omit<DeskData, 'asOf' | 'pageSize' | 'timeZone'>>(`
+    query TestDriveDesk($where: TestDriveWhereInput!, $order: [TestDriveOrderByInput!]!, $take: Int!, $skip: Int!,
+      $deck: TestDriveWhereInput!, $deckSkip: Int!, $today: TestDriveWhereInput!, $upcoming: TestDriveWhereInput!,
+      $pastDue: TestDriveWhereInput!, $completed: TestDriveWhereInput!, $noShow: TestDriveWhereInput!, $cancelled: TestDriveWhereInput!) {
+      testDrives(where: $where, orderBy: $order, take: $take, skip: $skip) { ...DeskRow }
+      total: testDrivesCount(where: $where)
+      deck: testDrives(where: $deck, orderBy: [{ scheduledTime: asc }, { id: asc }], take: $take, skip: $deckSkip) { ...DeskRow }
+      deckCount: testDrivesCount(where: $deck)
+      today: testDrivesCount(where: $today)
+      upcoming: testDrivesCount(where: $upcoming)
+      pastDue: testDrivesCount(where: $pastDue)
+      completed: testDrivesCount(where: $completed)
+      noShow: testDrivesCount(where: $noShow)
+      cancelled: testDrivesCount(where: $cancelled)
+      all: testDrivesCount
+    }
+    fragment DeskRow on TestDrive {
         id
         scheduledTime
         completed
@@ -35,9 +91,21 @@ export async function getTestDrives() {
         lead { id firstName lastName email phone status }
         vehicle { id year make model stockNumber vin price }
         salesperson { id name email }
-      }
     }
-  `, {}, { cache: 'no-store' })
+  `, {
+    where: { AND: [queues[filter], ...matches] }, take: PAGE_SIZE, skip: page * PAGE_SIZE,
+    order: [{ scheduledTime: sort === 'recent' ? 'desc' : 'asc' }, { id: 'asc' }],
+    deck: { ...open, scheduledTime: { lt: end } }, deckSkip: deckPage * PAGE_SIZE,
+    today: queues.today, upcoming: queues.upcoming, pastDue: queues['past-due'],
+    completed: queues.completed, noShow: queues['no-show'], cancelled: queues.cancelled,
+  }, { cache: 'no-store' })
+  if (!response.success) return response
+  const data = response.data
+  if (!Array.isArray(data?.testDrives) || !Array.isArray(data?.deck) ||
+      ![data.total, data.deckCount, data.today, data.upcoming, data.pastDue, data.completed, data.noShow, data.cancelled, data.all].every(n => Number.isSafeInteger(n) && n >= 0)) {
+    return { success: false as const, error: 'Incomplete test drive schedule.' }
+  }
+  return { success: true as const, data: { ...data, asOf, pageSize: PAGE_SIZE, timeZone } }
 }
 
 export async function verifyTestDriveLicense(id: string) {

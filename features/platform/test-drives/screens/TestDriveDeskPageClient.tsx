@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useMemo, useRef, useState, type FormEvent } from 'react'
+import { Fragment, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { Plus, RefreshCw, Search } from 'lucide-react'
 import { Input } from '@/components/ui/input'
@@ -14,6 +14,8 @@ import { Attention, Code, DeskHeader, DeskSection, DeskTable, Figure, Notice, Pa
 import { dayKey, formatPhone } from '@/features/platform/lib/format'
 import {
   type TestDrive,
+  type DeskData,
+  type QueueFilter,
   completeTestDrive,
   getTestDriveVehicles,
   getTestDrives,
@@ -34,8 +36,6 @@ function scheduleFields(vehicles: Array<{ value: string; label: string }>): Oper
     { name: 'vehicleId', label: 'Vehicle', type: 'select', options: vehicles, placeholder: vehicles.length ? 'Select vehicle' : 'No available vehicles' },
   ]
 }
-
-type QueueFilter = 'today' | 'upcoming' | 'past-due' | 'completed' | 'no-show' | 'cancelled' | 'all'
 
 function formatDateTime(value: string | null | undefined, timeZone: string) {
   if (!value) return 'Unscheduled'
@@ -70,19 +70,6 @@ function isToday(value: string | null | undefined, timeZone: string) {
 function isUpcoming(value: string | null | undefined) {
   if (!value) return false
   return new Date(value).getTime() >= Date.now()
-}
-
-/** A no-show or customer cancellation closes the drive but is not a completed drive. */
-function isNoShow(testDrive: TestDrive) {
-  return Boolean(testDrive.noShow) && !testDrive.cancelledAt
-}
-
-function isCancelled(testDrive: TestDrive) {
-  return Boolean(testDrive.cancelledAt)
-}
-
-function isCompleted(testDrive: TestDrive) {
-  return Boolean(testDrive.completed) && !testDrive.noShow && !testDrive.cancelledAt
 }
 
 function isOpen(testDrive: TestDrive) {
@@ -128,32 +115,21 @@ const interestLabels: Record<string, string> = {
   'very-interested': 'Very interested',
 }
 
-function feedbackDraftsFor(testDrives: TestDrive[]) {
-  return Object.fromEntries(testDrives.map(testDrive => [testDrive.id, testDrive.feedback || '']))
-}
+type Selection = { filter: QueueFilter; search: string; sort: string; page: number; deckPage: number }
+const initialSelection: Selection = { filter: 'upcoming', search: '', sort: 'scheduled', page: 0, deckPage: 0 }
 
-function interestDraftsFor(testDrives: TestDrive[]) {
-  return Object.fromEntries(testDrives.map(testDrive => [testDrive.id, testDrive.interestedLevel || 'maybe']))
-}
-
-export function TestDriveDeskPageClient({
-  initialTestDrives,
-  initialError,
-  timeZone,
-}: {
-  initialTestDrives: TestDrive[]
-  initialError: string | null
-  timeZone: string
-}) {
-  const [testDrives, setTestDrives] = useState<TestDrive[]>(initialTestDrives)
+export function TestDriveDeskPageClient({ initial, initialError }: { initial: DeskData | null; initialError: string | null }) {
+  const [desk, setDesk] = useState(initial)
+  const [selection, setSelection] = useState(initialSelection)
+  const current = useRef(initialSelection)
+  const generation = useRef(0)
+  const { filter, search, sort: sortOrder, page, deckPage } = selection
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(initialError)
-  const [search, setSearch] = useState('')
-  const [sortOrder, setSortOrder] = useState('scheduled')
   const [updatingId, setUpdatingId] = useState<string | null>(null)
-  const [filter, setFilter] = useState<QueueFilter>('upcoming')
-  const [feedbackDrafts, setFeedbackDrafts] = useState<Record<string, string>>(() => feedbackDraftsFor(initialTestDrives))
-  const [interestDrafts, setInterestDrafts] = useState<Record<string, string>>(() => interestDraftsFor(initialTestDrives))
+  // Keep edits by ID across pages. Untouched values always come from the latest row.
+  const [feedbackDrafts, setFeedbackDrafts] = useState<Record<string, string>>({})
+  const [interestDrafts, setInterestDrafts] = useState<Record<string, string>>({})
   const [schedule, setSchedule] = useState<{ values: Record<string, string>; idempotencyKey: string } | null>(null)
   const [scheduleError, setScheduleError] = useState<string | null>(null)
   const [scheduleBusy, setScheduleBusy] = useState(false)
@@ -231,51 +207,32 @@ export function TestDriveDeskPageClient({
     await loadTestDrives()
   }
 
-  const loadTestDrives = async () => {
+  const loadTestDrives = () => requestPage({ ...current.current, page: 0, deckPage: 0 })
+
+  async function requestPage(next: Selection, asOf?: number) {
+    const token = ++generation.current
+    current.current = next
+    setSelection(next)
     setLoading(true)
     setError(null)
-
-    const response = await getTestDrives()
-
-    if (response.success && response.data) {
-      const loaded = response.data.testDrives || []
-      setTestDrives(loaded)
-      setFeedbackDrafts(feedbackDraftsFor(loaded))
-      setInterestDrafts(interestDraftsFor(loaded))
-    } else {
-      setError(response.error || 'Unable to load test drives.')
+    try {
+      const response = await getTestDrives({ ...next, asOf })
+      if (token !== generation.current) return
+      if (!response.success) {
+        setError(response.error || 'Unable to load test drives.')
+        return
+      }
+      setDesk(response.data)
+    } catch {
+      if (token === generation.current) setError('Unable to load test drives.')
+    } finally {
+      if (token === generation.current) setLoading(false)
     }
-
-    setLoading(false)
   }
 
-  const filteredTestDrives = useMemo(() => {
-    const queued =
-      filter === 'today'
-        ? testDrives.filter(testDrive => isToday(testDrive.scheduledTime, timeZone))
-        : filter === 'upcoming'
-          ? testDrives.filter(testDrive => isOpen(testDrive) && isUpcoming(testDrive.scheduledTime))
-          : filter === 'completed'
-            ? testDrives.filter(isCompleted)
-            : filter === 'no-show'
-              ? testDrives.filter(isNoShow)
-              : filter === 'cancelled'
-                ? testDrives.filter(isCancelled)
-                : filter === 'past-due'
-                  ? testDrives.filter(isPastDue)
-                  : testDrives
-    const term = search.trim().toLowerCase()
-    const visible = !term
-      ? queued
-      : queued.filter(item =>
-          `${leadName(item)} ${vehicleName(item)} ${item.vehicle?.stockNumber || ''} ${item.vehicle?.vin || ''}`.toLowerCase().includes(term)
-        )
-    return [...visible].sort((a, b) =>
-      sortOrder === 'recent'
-        ? new Date(b.scheduledTime || 0).getTime() - new Date(a.scheduledTime || 0).getTime()
-        : new Date(a.scheduledTime || '9999-12-31').getTime() - new Date(b.scheduledTime || '9999-12-31').getTime()
-    )
-  }, [testDrives, filter, search, sortOrder])
+  function changeQueue(change: Partial<Selection>) {
+    void requestPage({ ...current.current, ...change, page: 0, deckPage: 0 })
+  }
 
   const verifyLicense = async (testDrive: TestDrive) => {
     setUpdatingId(testDrive.id)
@@ -290,8 +247,8 @@ export function TestDriveDeskPageClient({
     setUpdatingId(testDrive.id)
     const updateDrive = await completeTestDrive({
       id: testDrive.id,
-      interestedLevel: interestDrafts[testDrive.id] || 'maybe',
-      feedback: feedbackDrafts[testDrive.id] || '',
+      interestedLevel: interestDrafts[testDrive.id] ?? testDrive.interestedLevel ?? 'maybe',
+      feedback: feedbackDrafts[testDrive.id] ?? testDrive.feedback ?? '',
     })
 
     if (!updateDrive.success) {
@@ -339,26 +296,24 @@ export function TestDriveDeskPageClient({
   }
 
   const isFiltered = Boolean(search.trim()) || filter !== 'all'
-  const resetFilters = () => {
-    setSearch('')
-    setFilter('all')
-  }
-
-  const counts = {
-    pastDue: testDrives.filter(isPastDue).length,
-    today: testDrives.filter(testDrive => isToday(testDrive.scheduledTime, timeZone)).length,
-    upcoming: testDrives.filter(testDrive => isOpen(testDrive) && isUpcoming(testDrive.scheduledTime)).length,
-    completed: testDrives.filter(isCompleted).length,
-    noShow: testDrives.filter(isNoShow).length,
-    cancelled: testDrives.filter(isCancelled).length,
-    all: testDrives.length,
-  }
-
+  const resetFilters = () => changeQueue({ search: '', filter: 'all' })
+  const counts = desk ?? { pastDue: 0, today: 0, upcoming: 0, completed: 0, noShow: 0, cancelled: 0, all: 0 }
+  const filteredTestDrives = desk?.testDrives ?? []
+  const onDeck = desk?.deck ?? []
+  const timeZone = desk?.timeZone ?? 'UTC'
   const now = Date.now()
-  // Today's open drives and any past-due drive still open (out, or waiting on a no-show call), earliest first.
-  const onDeck = testDrives
-    .filter(testDrive => isOpen(testDrive) && (isPastDue(testDrive) || isToday(testDrive.scheduledTime, timeZone)))
-    .sort((a, b) => new Date(a.scheduledTime || '9999-12-31').getTime() - new Date(b.scheduledTime || '9999-12-31').getTime())
+
+  function pager(key: 'page' | 'deckPage', index: number, total: number) {
+    if (!desk || error || loading || (!index && total <= desk.pageSize)) return null
+    const asOf = desk.asOf
+    return (
+      <Track>
+        <Pill size="sm" disabled={!index} onClick={() => requestPage({ ...selection, [key]: index - 1 }, asOf)}>Previous</Pill>
+        <span className="px-2 text-sm tabular-nums">Page {index + 1}</span>
+        <Pill size="sm" disabled={(index + 1) * desk.pageSize >= total} onClick={() => requestPage({ ...selection, [key]: index + 1 }, asOf)}>Next</Pill>
+      </Track>
+    )
+  }
 
   const breadcrumbs = [
     { type: 'link' as const, label: 'Dashboard', href: basePath },
@@ -453,7 +408,7 @@ export function TestDriveDeskPageClient({
         <td colSpan={colSpan} className="px-4 py-3">
           <div className="grid min-w-0 gap-2 md:grid-cols-[12rem_minmax(0,1fr)_auto] md:items-start">
             <Select
-              value={interestDrafts[testDrive.id] || 'maybe'}
+              value={interestDrafts[testDrive.id] ?? testDrive.interestedLevel ?? 'maybe'}
               onValueChange={value => setInterestDrafts(prev => ({ ...prev, [testDrive.id]: value }))}
               disabled={Boolean(testDrive.completed)}
             >
@@ -467,7 +422,7 @@ export function TestDriveDeskPageClient({
               </SelectContent>
             </Select>
             <Textarea
-              value={feedbackDrafts[testDrive.id] || ''}
+              value={feedbackDrafts[testDrive.id] ?? testDrive.feedback ?? ''}
               onChange={event => setFeedbackDrafts(prev => ({ ...prev, [testDrive.id]: event.target.value }))}
               placeholder="Feedback"
               aria-label={`Feedback for ${leadName(testDrive)}`}
@@ -505,7 +460,7 @@ export function TestDriveDeskPageClient({
           </Notice>
         )}
 
-        <DeskSection id="test-drives-today" title="Today and past due" count={error ? undefined : onDeck.length}>
+        <DeskSection id="test-drives-today" title="Today and past due" count={error || loading ? undefined : desk?.deckCount}>
           {error ? (
             <Notice tone="bad">
               <p className="font-medium">Test drives unavailable</p>
@@ -514,7 +469,7 @@ export function TestDriveDeskPageClient({
                 <Pill size="sm" onClick={loadTestDrives}>Retry</Pill>
               </Track>
             </Notice>
-          ) : onDeck.length === 0 ? (
+          ) : loading ? null : onDeck.length === 0 ? (
             <p className="text-[13px] text-muted-foreground">No drives today</p>
           ) : (
             <DeskTable aria-label="Test drives today and past due">
@@ -568,6 +523,7 @@ export function TestDriveDeskPageClient({
               </tbody>
             </DeskTable>
           )}
+          {pager('deckPage', deckPage, desk?.deckCount ?? 0)}
         </DeskSection>
 
         <section aria-labelledby="test-drives-all" className="min-w-0 space-y-3">
@@ -575,7 +531,7 @@ export function TestDriveDeskPageClient({
           <Segmented<QueueFilter>
             label="Filter test drives"
             value={filter}
-            onChange={setFilter}
+            onChange={filter => changeQueue({ filter })}
             className="max-md:[&_button]:h-10"
             options={[
               { value: 'today', label: 'Today', count: counts.today },
@@ -593,12 +549,13 @@ export function TestDriveDeskPageClient({
               <Input
                 className="h-10 rounded-[4px] pl-9 text-[13px] sm:h-9"
                 value={search}
-                onChange={event => setSearch(event.target.value)}
+                maxLength={120}
+                onChange={event => changeQueue({ search: event.target.value })}
                 placeholder="Customer, stock or VIN"
                 aria-label="Search test drives"
               />
             </div>
-            <Select value={sortOrder} onValueChange={setSortOrder}>
+            <Select value={sortOrder} onValueChange={sort => changeQueue({ sort })}>
               <SelectTrigger className="h-10 w-[9.5rem] shrink-0 rounded-[4px] px-2.5 text-[13px] sm:h-9" aria-label="Sort test drives">
                 <SelectValue />
               </SelectTrigger>
@@ -614,12 +571,12 @@ export function TestDriveDeskPageClient({
             )}
           </div>
 
-          {error ? null : filteredTestDrives.length === 0 ? (
+          {error || loading ? null : filteredTestDrives.length === 0 ? (
             <Panel className="flex flex-col items-center gap-3 px-4 py-12 text-center">
               <p className="text-sm text-muted-foreground">
-                {testDrives.length > 0 && isFiltered ? 'No matching test drives' : 'No test drives'}
+                {counts.all > 0 && isFiltered ? 'No matching test drives' : 'No test drives'}
               </p>
-              {testDrives.length > 0 && isFiltered && (
+              {counts.all > 0 && isFiltered && (
                 <Track>
                   <Pill size="sm" className="max-md:h-10" onClick={resetFilters}>Reset filters</Pill>
                 </Track>
@@ -685,6 +642,7 @@ export function TestDriveDeskPageClient({
               </tbody>
             </DeskTable>
           )}
+          {pager('page', page, desk?.total ?? 0)}
         </section>
 
         <Dialog

@@ -12,7 +12,7 @@ function setup() {
     customerName: ' Buyer ', customerEmail: '', customerPhone: '', vehicleId: 'car', scheduledAt: '2030-01-05T11:45' } } }
   const api = require('node:vm').runInNewContext(js, Object.assign(state, {
     useRef: current => ({ current }), crypto: { randomUUID: () => 'other' }, EMPTY_SCHEDULE: {},
-    setVehicleOptions() {}, getTestDriveVehicles: async () => ({ success: false }),
+    setVehicleOptions() {}, setVehicleLookup() {}, getTestDriveVehicles: async () => ({ success: false }),
     setSchedule: value => { state.schedule = value }, setScheduleBusy: value => { state.busy = value },
     setScheduleError: value => { state.error = value }, setNotice: value => { state.notice = value },
     scheduleTestDrive: data => { calls.push(data); return new Promise((resolve, reject) => pending.push({ resolve, reject })) },

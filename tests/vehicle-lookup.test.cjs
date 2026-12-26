@@ -26,7 +26,7 @@ function desk() {
     crypto: { randomUUID: () => 'fixture' }, EMPTY_SCHEDULE: {},
     useRef: current => ({ current }), setNotice: () => {}, setSchedule: () => {},
     setScheduleError: value => { state.error = value },
-    setVehicleOptions: value => { state.options = value },
+    setVehicleOptions: value => { state.options = value }, setVehicleLookup: () => {},
     getTestDriveVehicles: () => { const d = deferred(); pending.push(d); return d.promise },
   })
   return { ...actions, pending, state }

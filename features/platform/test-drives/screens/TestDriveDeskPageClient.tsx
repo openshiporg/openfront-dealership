@@ -27,13 +27,17 @@ import {
 
 const EMPTY_SCHEDULE = { customerName: '', customerPhone: '', customerEmail: '', scheduledAt: '', vehicleId: '' }
 
-function scheduleFields(vehicles: Array<{ value: string; label: string }>): OperatorActionField[] {
+type VehicleLookup = 'loading' | 'failed' | 'loaded'
+
+function scheduleFields(vehicles: Array<{ value: string; label: string }>, lookup: VehicleLookup): OperatorActionField[] {
+  // An empty list only means no stock once the lookup has succeeded.
+  const placeholder = lookup === 'loading' ? 'Loading vehicles…' : lookup === 'failed' ? 'Vehicles not loaded' : vehicles.length ? 'Select vehicle' : 'No available vehicles'
   return [
     { name: 'customerName', label: 'Customer name', maxLength: 200 },
     { name: 'customerPhone', label: 'Phone', maxLength: 50, placeholder: '(202) 555-0147' },
     { name: 'customerEmail', label: 'Email', type: 'email', maxLength: 320 },
     { name: 'scheduledAt', label: 'Date and time', type: 'datetime-local', description: 'Dealership time' },
-    { name: 'vehicleId', label: 'Vehicle', type: 'select', options: vehicles, placeholder: vehicles.length ? 'Select vehicle' : 'No available vehicles' },
+    { name: 'vehicleId', label: 'Vehicle', type: 'select', options: vehicles, placeholder },
   ]
 }
 
@@ -135,6 +139,7 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
   const [scheduleError, setScheduleError] = useState<string | null>(null)
   const [scheduleBusy, setScheduleBusy] = useState(false)
   const [vehicleOptions, setVehicleOptions] = useState<Array<{ value: string; label: string }>>([])
+  const [vehicleLookup, setVehicleLookup] = useState<VehicleLookup>('loading')
   const [notice, setNotice] = useState<string | null>(null)
   const [noShowTarget, setNoShowTarget] = useState<TestDrive | null>(null)
   const [cancelTarget, setCancelTarget] = useState<TestDrive | null>(null)
@@ -149,13 +154,16 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
     setNotice(null)
     const request = ++vehicleRequest.current
     setVehicleOptions([])
+    setVehicleLookup('loading')
     setScheduleError(null)
     setSchedule({ values: { ...EMPTY_SCHEDULE }, idempotencyKey: `desk-test-drive:${crypto.randomUUID()}` })
     let response
     try {
       response = await getTestDriveVehicles()
     } catch {
-      if (request === vehicleRequest.current) setScheduleError('Could not load vehicles. Close and reopen to retry.')
+      if (request !== vehicleRequest.current) return
+      setVehicleLookup('failed')
+      setScheduleError('Could not load vehicles. Close and reopen to retry.')
       return
     }
     if (request !== vehicleRequest.current) return
@@ -165,9 +173,10 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
         label: [[vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(' ') || 'Vehicle', vehicle.stockNumber ? `#${vehicle.stockNumber}` : null].filter(Boolean).join(' · '),
       }))
       setVehicleOptions(options)
+      setVehicleLookup('loaded')
       if (!options.length) setScheduleError('No available vehicles')
     } else {
-      setVehicleOptions([])
+      setVehicleLookup('failed')
       setScheduleError(response.error || 'Unable to load vehicles')
     }
   }
@@ -708,7 +717,7 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
         <OperatorActionDialog
           open={Boolean(schedule)}
           title="Schedule test drive"
-          fields={scheduleFields(vehicleOptions)}
+          fields={scheduleFields(vehicleOptions, vehicleLookup)}
           values={schedule?.values || {}}
           error={scheduleError}
           busy={scheduleBusy}

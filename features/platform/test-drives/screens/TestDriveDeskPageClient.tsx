@@ -127,6 +127,7 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(initialError)
   const [updatingId, setUpdatingId] = useState<string | null>(null)
+  const updatePending = useRef(false)
   // Keep edits by ID across pages. Untouched values always come from the latest row.
   const [feedbackDrafts, setFeedbackDrafts] = useState<Record<string, string>>({})
   const [interestDrafts, setInterestDrafts] = useState<Record<string, string>>({})
@@ -234,65 +235,74 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
     void requestPage({ ...current.current, ...change, page: 0, deckPage: 0 })
   }
 
-  const verifyLicense = async (testDrive: TestDrive) => {
-    setUpdatingId(testDrive.id)
-    const response = await verifyTestDriveLicense(testDrive.id)
-
-    if (!response.success) alert(`Unable to verify license: ${response.error}`)
-    await loadTestDrives()
-    setUpdatingId(null)
+  // The desk has one busy indicator and one confirmation dialog at a time.
+  async function runUpdate(id: string, update: () => Promise<void>) {
+    if (updatePending.current) return
+    updatePending.current = true
+    setUpdatingId(id)
+    try {
+      await update()
+    } catch {
+      // A lost reply is not a failed write. Reconcile with a read, never replay it.
+      generation.current++
+      setLoading(false)
+      setNoShowTarget(null)
+      setCancelTarget(null)
+      setError('Test drive update unconfirmed. Retry to reload the list and check the outcome before submitting again.')
+    } finally {
+      updatePending.current = false
+      setUpdatingId(null)
+    }
   }
 
-  const completeDrive = async (testDrive: TestDrive) => {
-    setUpdatingId(testDrive.id)
+  const verifyLicense = (testDrive: TestDrive) => runUpdate(testDrive.id, async () => {
+    const response = await verifyTestDriveLicense(testDrive.id)
+    if (!response.success) alert(`Unable to verify license: ${response.error}`)
+    await loadTestDrives()
+  })
+
+  const completeDrive = (testDrive: TestDrive) => runUpdate(testDrive.id, async () => {
     const updateDrive = await completeTestDrive({
       id: testDrive.id,
       interestedLevel: interestDrafts[testDrive.id] ?? testDrive.interestedLevel ?? 'maybe',
       feedback: feedbackDrafts[testDrive.id] ?? testDrive.feedback ?? '',
     })
-
     if (!updateDrive.success) {
       alert(`Unable to complete test drive: ${updateDrive.error}`)
-      setUpdatingId(null)
       return
     }
-
+    setExpandedKey(null)
     await loadTestDrives()
-    setUpdatingId(null)
-  }
+  })
 
   const markNoShow = async () => {
     const testDrive = noShowTarget
     if (!testDrive) return
-    setUpdatingId(testDrive.id)
-    setNoShowError(null)
-    const response = await markTestDriveNoShow(testDrive.id)
-
-    if (!response.success) {
-      setNoShowError(response.error || 'Unable to mark no-show.')
-      setUpdatingId(null)
-      return
-    }
-    setNoShowTarget(null)
-    await loadTestDrives()
-    setUpdatingId(null)
+    return runUpdate(testDrive.id, async () => {
+      setNoShowError(null)
+      const response = await markTestDriveNoShow(testDrive.id)
+      if (!response.success) {
+        setNoShowError(response.error || 'Unable to mark no-show.')
+        return
+      }
+      setNoShowTarget(null)
+      await loadTestDrives()
+    })
   }
 
   const confirmCancel = async () => {
     const testDrive = cancelTarget
     if (!testDrive) return
-    setUpdatingId(testDrive.id)
-    setCancelError(null)
-    const response = await cancelTestDrive(testDrive.id)
-
-    if (!response.success) {
-      setCancelError(response.error || 'Unable to cancel this test drive.')
-      setUpdatingId(null)
-      return
-    }
-    setCancelTarget(null)
-    await loadTestDrives()
-    setUpdatingId(null)
+    return runUpdate(testDrive.id, async () => {
+      setCancelError(null)
+      const response = await cancelTestDrive(testDrive.id)
+      if (!response.success) {
+        setCancelError(response.error || 'Unable to cancel this test drive.')
+        return
+      }
+      setCancelTarget(null)
+      await loadTestDrives()
+    })
   }
 
   const isFiltered = Boolean(search.trim()) || filter !== 'all'
@@ -364,7 +374,7 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
 
   const driveActions = (testDrive: TestDrive, section: string, align: 'start' | 'end' = 'end') => {
     if (!isOpen(testDrive)) return null
-    const busy = updatingId === testDrive.id
+    const busy = updatingId !== null
     const key = `${section}:${testDrive.id}`
     return (
       <div className={`flex flex-wrap gap-2 ${align === 'end' ? 'justify-end' : 'justify-start'}`}>
@@ -402,7 +412,7 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
   const completionRow = (testDrive: TestDrive, section: string, colSpan: number) => {
     const key = `${section}:${testDrive.id}`
     if (expandedKey !== key || !isOpen(testDrive)) return null
-    const busy = updatingId === testDrive.id
+    const busy = updatingId !== null
     return (
       <tr id={`complete-${key}`} className="border-b bg-muted/30 last:border-b-0">
         <td colSpan={colSpan} className="px-4 py-3">
@@ -410,7 +420,7 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
             <Select
               value={interestDrafts[testDrive.id] ?? testDrive.interestedLevel ?? 'maybe'}
               onValueChange={value => setInterestDrafts(prev => ({ ...prev, [testDrive.id]: value }))}
-              disabled={Boolean(testDrive.completed)}
+              disabled={busy}
             >
               <SelectTrigger className="h-10 rounded-[4px] text-[13px] md:h-9" aria-label={`Interest level for ${leadName(testDrive)}`}>
                 <SelectValue />
@@ -426,7 +436,7 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
               onChange={event => setFeedbackDrafts(prev => ({ ...prev, [testDrive.id]: event.target.value }))}
               placeholder="Feedback"
               aria-label={`Feedback for ${leadName(testDrive)}`}
-              disabled={Boolean(testDrive.completed)}
+              disabled={busy}
               className="min-h-14 rounded-[4px] text-sm"
             />
             <div className="flex justify-end gap-2">
@@ -434,10 +444,10 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
               <Pill
                 variant="primary"
                 className="h-10 md:h-8"
-                onClick={async () => { await completeDrive(testDrive); setExpandedKey(null) }}
+                onClick={() => completeDrive(testDrive)}
                 disabled={busy || !testDrive.driverLicenseVerified}
               >
-                {busy ? 'Saving…' : 'Complete drive'}
+                {updatingId === testDrive.id ? 'Saving…' : 'Complete drive'}
               </Pill>
             </div>
           </div>

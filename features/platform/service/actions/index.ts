@@ -5,8 +5,10 @@ import { revalidatePath } from 'next/cache'
 import { keystoneClient } from '@/features/dashboard/lib/keystoneClient'
 import { operatorCommandRequest } from '@/features/platform/lib/operatorCommandClient'
 import { ROOFTOP_STAFF_QUERY } from '@/features/platform/lib/rooftopStaffQuery'
+import { zonedDayBounds } from '../../crm/lib/leadOptions'
+import { getDealershipTimeZone } from '../../lib/dealershipTimeZone'
 
-import type { FixedOpsWorkspace, ServiceAppointmentDetail, ServiceOrderDetail, ServicePartOption } from '../lib/types'
+import type { AppointmentDesk, AppointmentSelection, FixedOpsAppointment, FixedOpsWorkspace, ServiceAppointmentDetail, ServiceOrderDetail, ServicePartOption } from '../lib/types'
 
 const SERVICE_PATH = '/dashboard/platform/service'
 
@@ -18,17 +20,77 @@ async function command<T = unknown>(query: string, variables: Record<string, unk
   return response
 }
 
+const APPOINTMENT_FIELDS = `
+  id rooftop { id } appointmentDate serviceType servicePackage { id name } status customerVehicleDescription description estimatedDuration mileageIn advisorNotes lead { id firstName lastName email phone } assignedTech { id name } serviceOrder { id status grandTotalCents }
+`
+
 export async function getFixedOpsWorkspace() {
-  return keystoneClient<{ fixedOpsWorkspace: FixedOpsWorkspace }>(`
+  const response = await keystoneClient<{ fixedOpsWorkspace: Omit<FixedOpsWorkspace, 'orderAppointments'> }>(`
     query FixedOpsWorkspace {
       fixedOpsWorkspace(limit: 100) {
         serviceRooftops { id name }
-        appointments { id rooftop { id } appointmentDate serviceType servicePackage { id name } status customerVehicleDescription description estimatedDuration mileageIn advisorNotes lead { id firstName lastName email phone } assignedTech { id name } serviceOrder { id status grandTotalCents } }
         orders { id rooftop { id name } status concern cause correction payType authorizationEvidence authorizationStatus invoiceNumber laborOperations { id operationCode description status technician { id name } } lineItems { id itemType description partNumber quantity unitPriceCents priceCents } laborTotalCents partsTotalCents taxCents grandTotalCents completedAt updatedAt appointment { id appointmentDate serviceType servicePackage { id name } customerVehicleDescription assignedTech { name } } }
         parts { id partNumber description quantity minimumQuantity priceCents supplier }
       }
     }
   `, {}, { cache: 'no-store' })
+  if (!response.success) return response
+  const workspace = response.data.fixedOpsWorkspace
+  // Each repair order needs its own appointment's status and customer, however old the appointment is.
+  const linked = await keystoneClient<{ serviceAppointments: FixedOpsAppointment[] }>(`
+    query RepairOrderAppointments($orders: [ID!]!, $take: Int!) {
+      serviceAppointments(where: { serviceOrder: { id: { in: $orders } } }, take: $take) { ${APPOINTMENT_FIELDS} }
+    }
+  `, { orders: workspace.orders.map(order => order.id), take: workspace.orders.length }, { cache: 'no-store' })
+  if (!linked.success) return linked
+  return { success: true as const, data: { fixedOpsWorkspace: { ...workspace, orderAppointments: linked.data.serviceAppointments } } }
+}
+
+const APPOINTMENT_PAGE_SIZE = 100
+const LANE_SIZE = 200
+
+/** One page of appointments. Filters, search and counts apply to every appointment, not to the rows already loaded. */
+export async function getServiceAppointments({ filter = 'open', sort = 'appointment', search = '', page = 0 }: Partial<AppointmentSelection> = {}) {
+  const invalid = { success: false as const, error: 'Invalid appointment filters.' }
+  if (!Number.isSafeInteger(page) || page < 0 || page > 20_000_000 || typeof search !== 'string' || search.length > 120 ||
+      typeof filter !== 'string' || !['appointment', 'recent'].includes(sort)) return invalid
+  const { start, end } = zonedDayBounds(await getDealershipTimeZone())
+  const today = { appointmentDate: { gte: start, lt: end } }
+  const notStatus = (closed: string[]) => ({ OR: [{ status: { equals: null } }, { status: { notIn: closed } }] })
+  const queues = {
+    open: notStatus(['completed', 'cancelled']),
+    today,
+    'waiting-parts': { status: { equals: 'waiting-parts' } },
+    all: {},
+  }
+  if (!Object.prototype.hasOwnProperty.call(queues, filter)) return invalid
+  const terms = search.trim().split(/\s+/).filter(Boolean)
+  if (terms.length > 12) return invalid
+  const matches = terms.map(term => {
+    const text = { contains: term.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' }
+    return { OR: [{ customerVehicleDescription: text }, { description: text }, { lead: { firstName: text } }, { lead: { lastName: text } }, { lead: { phone: text } }] }
+  })
+  const response = await keystoneClient<AppointmentDesk>(`
+    query ServiceAppointmentDesk($where: ServiceAppointmentWhereInput!, $order: [ServiceAppointmentOrderByInput!]!, $take: Int!, $skip: Int!,
+      $lane: ServiceAppointmentWhereInput!, $laneTake: Int!, $open: ServiceAppointmentWhereInput!, $today: ServiceAppointmentWhereInput!, $waitingParts: ServiceAppointmentWhereInput!) {
+      appointments: serviceAppointments(where: $where, orderBy: $order, take: $take, skip: $skip) { ${APPOINTMENT_FIELDS} }
+      total: serviceAppointmentsCount(where: $where)
+      lane: serviceAppointments(where: $lane, orderBy: [{ appointmentDate: asc }, { id: asc }], take: $laneTake) { ${APPOINTMENT_FIELDS} }
+      laneTotal: serviceAppointmentsCount(where: $lane)
+      open: serviceAppointmentsCount(where: $open)
+      today: serviceAppointmentsCount(where: $today)
+      waitingParts: serviceAppointmentsCount(where: $waitingParts)
+      all: serviceAppointmentsCount
+    }
+  `, {
+    where: { AND: [queues[filter], ...matches] }, take: APPOINTMENT_PAGE_SIZE, skip: page * APPOINTMENT_PAGE_SIZE,
+    // The id keeps appointments booked for the same time in one order from page to page.
+    order: [{ appointmentDate: sort === 'recent' ? 'desc' : 'asc' }, { id: 'asc' }],
+    lane: { AND: [today, notStatus(['cancelled'])] }, laneTake: LANE_SIZE,
+    open: queues.open, today, waitingParts: queues['waiting-parts'],
+  }, { cache: 'no-store' })
+  if (!response.success) return response
+  return { success: true as const, data: { ...response.data, pageSize: APPOINTMENT_PAGE_SIZE } }
 }
 
 const ORDER_DETAIL_FIELDS = `

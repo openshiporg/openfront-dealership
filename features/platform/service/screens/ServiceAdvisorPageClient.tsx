@@ -29,7 +29,7 @@ import {
   type DeskTone,
 } from '@/features/platform/components/desk'
 import { dayKey, formatPhone, countLabel } from '@/features/platform/lib/format'
-import { bookServiceAppointment, getFixedOpsWorkspace, openServiceOrder, transitionServiceAppointment } from '../actions'
+import { bookServiceAppointment, getFixedOpsWorkspace, getServiceAppointments, openServiceOrder, transitionServiceAppointment } from '../actions'
 import { createAttemptKeys } from '../lib/attemptKeys'
 import { formatAge, formatCents, formatDateTime, formatTime } from '../lib/serviceFormat'
 import {
@@ -43,9 +43,9 @@ import {
   roReference,
 } from '../lib/serviceStatus'
 import { EMPTY_BOOKING, bookingFields, repairOrderTotalsCheck, splitLocalDateTime } from '../lib/serviceTasks'
-import type { FixedOpsAppointment, FixedOpsOrder, FixedOpsPart, FixedOpsWorkspace } from '../lib/types'
+import type { AppointmentDesk, AppointmentFilter, AppointmentSelection, FixedOpsAppointment, FixedOpsOrder, FixedOpsPart, FixedOpsWorkspace } from '../lib/types'
 
-const appointmentFilters = [
+const appointmentFilters: Array<{ value: AppointmentFilter; label: string }> = [
   { value: 'open', label: 'Open' },
   { value: 'today', label: 'Today' },
   { value: 'waiting-parts', label: 'Waiting parts' },
@@ -67,11 +67,6 @@ function waitReason(order: FixedOpsOrder, appointment: FixedOpsAppointment | und
   return null
 }
 
-function isToday(value: string | null, timeZone: string) {
-  if (!value) return false
-  return dayKey(value, timeZone) === dayKey(Date.now(), timeZone)
-}
-
 /** Waiting since before today: carried over from a previous day. */
 function carriedOver(value: string | null | undefined, timeZone: string) {
   if (!value) return false
@@ -79,6 +74,7 @@ function carriedOver(value: string | null | undefined, timeZone: string) {
 }
 
 const ROW_BUTTON = 'max-sm:h-10'
+const FIRST_SELECTION: AppointmentSelection = { filter: 'open', sort: 'appointment', search: '', page: 0 }
 
 function Empty({ label, onReset }: { label: string; onReset?: () => void }) {
   return (
@@ -94,10 +90,14 @@ function Empty({ label, onReset }: { label: string; onReset?: () => void }) {
 export function ServiceAdvisorPageClient({
   initialWorkspace,
   initialError,
+  initialDesk,
+  initialDeskError,
   timeZone,
 }: {
   initialWorkspace: FixedOpsWorkspace | null
   initialError: string | null
+  initialDesk: AppointmentDesk | null
+  initialDeskError: string | null
   timeZone: string
 }) {
   const router = useRouter()
@@ -105,10 +105,15 @@ export function ServiceAdvisorPageClient({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(initialError)
   const [updatingId, setUpdatingId] = useState<string | null>(null)
-  const [appointmentFilter, setAppointmentFilter] = useState('open')
+  const [desk, setDesk] = useState<AppointmentDesk | null>(initialDesk)
+  const [deskError, setDeskError] = useState<string | null>(initialDeskError)
+  const [deskLoading, setDeskLoading] = useState(false)
+  const [selection, setSelection] = useState(FIRST_SELECTION)
+  const [shownSelection, setShownSelection] = useState(FIRST_SELECTION)
+  const currentSelection = useRef(FIRST_SELECTION)
+  const deskRequest = useRef(0)
+  const { filter: appointmentFilter, search, sort: sortOrder } = selection
   const [orderFilter, setOrderFilter] = useState<string>('all')
-  const [search, setSearch] = useState('')
-  const [sortOrder, setSortOrder] = useState('appointment')
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null)
   const [booking, setBooking] = useState<{ values: Record<string, string>; idempotencyKey: string } | null>(null)
   const [bookingError, setBookingError] = useState<string | null>(null)
@@ -117,12 +122,37 @@ export function ServiceAdvisorPageClient({
   const [now, setNow] = useState(() => Date.now())
   const attemptKeys = useRef(createAttemptKeys('service-appointment')).current
 
-  const appointments: FixedOpsAppointment[] = useMemo(() => workspace?.appointments || [], [workspace])
+  const orderAppointments: FixedOpsAppointment[] = useMemo(() => workspace?.orderAppointments || [], [workspace])
   const orders: FixedOpsOrder[] = useMemo(() => workspace?.orders || [], [workspace])
   const parts: FixedOpsPart[] = workspace?.parts || []
   const serviceRooftops = workspace?.serviceRooftops || []
 
+  const loadAppointments = async (next: AppointmentSelection) => {
+    const request = ++deskRequest.current
+    currentSelection.current = next
+    setSelection(next)
+    setDeskLoading(true)
+    setDeskError(null)
+    try {
+      const response = await getServiceAppointments(next)
+      // A newer request owns the desk.
+      if (request !== deskRequest.current) return
+      if (!response.success) { setDeskError(response.error || 'Unable to load appointments.'); return }
+      const lastPage = Math.max(0, Math.ceil(response.data.total / response.data.pageSize) - 1)
+      // The page emptied while it was open, for example when its last appointment was completed.
+      if (next.page > lastPage) return await loadAppointments({ ...next, page: lastPage })
+      setDesk(response.data)
+      setShownSelection(next)
+    } catch {
+      if (request === deskRequest.current) setDeskError('Unable to load appointments.')
+    } finally {
+      if (request === deskRequest.current) setDeskLoading(false)
+    }
+  }
+  const selectAppointments = (change: Partial<AppointmentSelection>) => void loadAppointments({ ...currentSelection.current, page: 0, ...change })
+
   const loadServiceData = async () => {
+    const refreshed = loadAppointments(currentSelection.current)
     setLoading(true)
     const response = await getFixedOpsWorkspace()
     if (response.success && response.data) {
@@ -131,6 +161,7 @@ export function ServiceAdvisorPageClient({
     } else {
       setError(response.error || 'Unable to load service.')
     }
+    await refreshed
     setNow(Date.now())
     setLoading(false)
   }
@@ -207,31 +238,11 @@ export function ServiceAdvisorPageClient({
   }
 
   const term = search.trim().toLowerCase()
-  const filteredAppointments = useMemo(() => {
-    const queued = appointmentFilter === 'today' ? appointments.filter(item => isToday(item.appointmentDate, timeZone))
-      : appointmentFilter === 'open' ? appointments.filter(item => !['completed', 'cancelled'].includes(item.status || ''))
-        : appointmentFilter === 'waiting-parts' ? appointments.filter(item => item.status === 'waiting-parts')
-          : appointments
-    return queued
-      .filter(item => !term || `${item.customerVehicleDescription || ''} ${item.description || ''} ${item.lead?.firstName || ''} ${item.lead?.lastName || ''} ${item.lead?.phone || ''}`.toLowerCase().includes(term))
-      .sort((a, b) => sortOrder === 'recent'
-        ? new Date(b.appointmentDate || 0).getTime() - new Date(a.appointmentDate || 0).getTime()
-        : new Date(a.appointmentDate || '9999-12-31').getTime() - new Date(b.appointmentDate || '9999-12-31').getTime())
-  }, [appointments, appointmentFilter, term, sortOrder, timeZone])
-
-  const appointmentByOrder = useMemo(() => new Map(appointments.filter(item => item.serviceOrder).map(item => [item.serviceOrder!.id, item])), [appointments])
+  const appointmentByOrder = useMemo(() => new Map(orderAppointments.filter(item => item.serviceOrder).map(item => [item.serviceOrder!.id, item])), [orderAppointments])
   const visibleOrders = useMemo(() => orders.filter(order => {
     const lead = appointmentByOrder.get(order.id)?.lead
     return !term || `${order.id} ${roReference(order.id)} ${order.invoiceNumber || ''} ${order.appointment?.customerVehicleDescription || ''} ${order.concern || ''} ${lead?.firstName || ''} ${lead?.lastName || ''}`.toLowerCase().includes(term)
   }), [orders, term, appointmentByOrder])
-
-  // Today's lane: every appointment on today's calendar, in time order.
-  const todaysLane = useMemo(
-    () => appointments
-      .filter(item => isToday(item.appointmentDate, timeZone) && item.status !== 'cancelled')
-      .sort((a, b) => new Date(a.appointmentDate || 0).getTime() - new Date(b.appointmentDate || 0).getTime()),
-    [appointments, timeZone],
-  )
 
   // ROs waiting on parts, approval or pickup, oldest first by last update.
   const waitingOrders = useMemo(
@@ -243,8 +254,7 @@ export function ServiceAdvisorPageClient({
   )
 
   const resetFilters = () => {
-    setSearch('')
-    setAppointmentFilter('open')
+    selectAppointments({ search: '', filter: 'open' })
     setOrderFilter('all')
   }
 
@@ -258,12 +268,11 @@ export function ServiceAdvisorPageClient({
   for (const order of visibleOrders) orderCounts[order.status || ''] = (orderCounts[order.status || ''] || 0) + 1
   const shownOrders = orderFilter === 'all' ? visibleOrders : visibleOrders.filter(order => order.status === orderFilter)
 
-  const appointmentCounts: Record<string, number> = {
-    open: appointments.filter(item => !['completed', 'cancelled'].includes(item.status || '')).length,
-    today: appointments.filter(item => isToday(item.appointmentDate, timeZone)).length,
-    'waiting-parts': appointments.filter(item => item.status === 'waiting-parts').length,
-    all: appointments.length,
-  }
+  const appointmentCounts = { open: desk?.open ?? 0, today: desk?.today ?? 0, 'waiting-parts': desk?.waitingParts ?? 0, all: desk?.all ?? 0 }
+  const todaysLane = desk?.lane ?? []
+  // Rows belong to the selection they were read for; never show them under another filter, search or page.
+  const appointmentsReady = Boolean(desk) && shownSelection === selection
+  const failed = error || deskError
   const workingOrders = orders.filter(order => ['estimate', 'approved', 'in-progress', 'completed'].includes(order.status || ''))
   const workingValue = workingOrders.reduce((sum, order) => sum + (order.grandTotalCents || 0), 0)
   const lowParts = parts.filter(part => (part.minimumQuantity ?? 0) > 0 && (part.quantity ?? 0) <= (part.minimumQuantity ?? 0))
@@ -271,13 +280,13 @@ export function ServiceAdvisorPageClient({
   const header = (
     <DeskHeader
       title="Service"
-      tone={error ? 'bad' : appointmentCounts['waiting-parts'] > 0 ? 'warn' : 'ok'}
-      status={error ? 'Unavailable' : `${appointmentCounts['waiting-parts']} waiting parts`}
-      meta={error ? 'Unavailable' : `${countLabel(appointmentCounts.today, 'appointment')} today · ${countLabel(waitingOrders.length, 'RO')} waiting · ${countLabel(workingOrders.length, 'open RO')}`}
+      tone={failed ? 'bad' : appointmentCounts['waiting-parts'] > 0 ? 'warn' : 'ok'}
+      status={failed ? 'Unavailable' : `${appointmentCounts['waiting-parts']} waiting parts`}
+      meta={failed ? 'Unavailable' : `${countLabel(appointmentCounts.today, 'appointment')} today · ${countLabel(waitingOrders.length, 'RO')} waiting · ${countLabel(workingOrders.length, 'open RO')}`}
       actions={
         <>
-          <Pill variant="plain" className="max-sm:h-11" onClick={loadServiceData} disabled={loading} aria-label="Refresh">
-            <RefreshCw className={loading ? 'animate-spin' : undefined} />
+          <Pill variant="plain" className="max-sm:h-11" onClick={loadServiceData} disabled={loading || deskLoading} aria-label="Refresh">
+            <RefreshCw className={loading || deskLoading ? 'animate-spin' : undefined} />
             Refresh
           </Pill>
           <Pill className="max-sm:h-11" variant="primary" onClick={openBooking} disabled={!serviceRooftops.length} title={serviceRooftops.length ? undefined : 'No active service locations'}>
@@ -333,7 +342,7 @@ export function ServiceAdvisorPageClient({
   return (
     <PageContainer title="Service" header={header} breadcrumbs={breadcrumbs}>
       <div className="min-w-0 max-w-full space-y-8 px-4 pb-24 md:px-6">
-        {(notice || error || !serviceRooftops.length) && (
+        {(notice || failed || !serviceRooftops.length) && (
           <div className="space-y-2">
             {notice && (
               <Notice tone={notice.tone}>
@@ -344,13 +353,22 @@ export function ServiceAdvisorPageClient({
               </Notice>
             )}
             {error && <Notice tone="bad">{error}</Notice>}
+            {deskError && (
+              <Notice tone="bad">
+                <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
+                  <p className="min-w-0">Appointments could not be loaded. {deskError}</p>
+                  <Pill size="sm" className="max-sm:h-11" onClick={() => loadAppointments(currentSelection.current)}>Retry</Pill>
+                </div>
+              </Notice>
+            )}
             {!serviceRooftops.length && <Notice tone="warn">No active service locations</Notice>}
           </div>
         )}
 
-        <DeskSection title="Today's lane" count={todaysLane.length} id="service-today">
+        <DeskSection title="Today's lane" count={desk?.laneTotal} id="service-today">
+          {desk && desk.laneTotal > todaysLane.length && <p className="mb-3 text-[13px] text-muted-foreground">First {todaysLane.length} of {desk.laneTotal} today</p>}
           {todaysLane.length === 0 ? (
-            <Empty label="No appointments today" />
+            <Empty label={desk ? 'No appointments today' : 'Appointments unavailable'} />
           ) : (
             <DeskTable aria-labelledby="service-today">
               <thead>
@@ -462,11 +480,12 @@ export function ServiceAdvisorPageClient({
               aria-label="Search service records"
               className="h-11 rounded-[4px] pl-9 text-[13px] sm:h-9"
               value={search}
-              onChange={event => setSearch(event.target.value)}
+              maxLength={120}
+              onChange={event => selectAppointments({ search: event.target.value })}
               placeholder="Search customer, vehicle, concern, RO, or invoice"
             />
           </div>
-          <Select value={sortOrder} onValueChange={setSortOrder}>
+          <Select value={sortOrder} onValueChange={sort => selectAppointments({ sort })}>
             <SelectTrigger aria-label="Sort appointments" className="h-11 w-full rounded-[4px] px-3 text-[13px] sm:h-9 sm:w-[190px]">
               <SelectValue />
             </SelectTrigger>
@@ -475,7 +494,7 @@ export function ServiceAdvisorPageClient({
               <SelectItem value="recent">Most recent first</SelectItem>
             </SelectContent>
           </Select>
-          {loading && <span className="text-[13px] text-muted-foreground" role="status">Refreshing…</span>}
+          {(loading || deskLoading) && <span className="text-[13px] text-muted-foreground" role="status">Refreshing…</span>}
         </div>
 
         <DeskSection title="Repair orders" count={visibleOrders.length} id="service-orders">
@@ -546,16 +565,18 @@ export function ServiceAdvisorPageClient({
           )}
         </DeskSection>
 
-        <DeskSection title="Appointments" count={filteredAppointments.length} id="service-appointments">
+        <DeskSection title="Appointments" count={appointmentsReady ? desk?.total : undefined} id="service-appointments">
           <Segmented
             label="Filter appointments"
             size="sm"
             className="mb-3"
             value={appointmentFilter}
-            onChange={setAppointmentFilter}
-            options={appointmentFilters.map(option => ({ ...option, count: appointmentCounts[option.value] }))}
+            onChange={filter => selectAppointments({ filter })}
+            options={appointmentFilters.map(option => ({ ...option, count: desk ? appointmentCounts[option.value] : undefined }))}
           />
-          {filteredAppointments.length === 0 ? (
+          {!appointmentsReady ? (
+            <Empty label={deskLoading ? 'Loading appointments' : 'Appointments unavailable'} />
+          ) : !desk?.appointments.length ? (
             term || appointmentFilter !== 'open' ? <Empty label="No matching appointments" onReset={resetFilters} /> : <Empty label="No service appointments" />
           ) : (
             <DeskTable aria-labelledby="service-appointments">
@@ -571,7 +592,7 @@ export function ServiceAdvisorPageClient({
                 </tr>
               </thead>
               <tbody>
-                {filteredAppointments.map(appointment => {
+                {desk.appointments.map(appointment => {
                   const status = appointment.status || 'scheduled'
                   const name = customerName(appointment.lead)
                   return (
@@ -609,6 +630,13 @@ export function ServiceAdvisorPageClient({
                 })}
               </tbody>
             </DeskTable>
+          )}
+          {appointmentsReady && desk && desk.total > desk.pageSize && (
+            <Track className="mt-3">
+              <Pill size="sm" className={ROW_BUTTON} disabled={deskLoading || !selection.page} onClick={() => selectAppointments({ page: selection.page - 1 })}>Previous</Pill>
+              <span className="px-2 text-sm tabular-nums">Page {selection.page + 1} of {Math.ceil(desk.total / desk.pageSize)}</span>
+              <Pill size="sm" className={ROW_BUTTON} disabled={deskLoading || (selection.page + 1) * desk.pageSize >= desk.total} onClick={() => selectAppointments({ page: selection.page + 1 })}>Next</Pill>
+            </Track>
           )}
         </DeskSection>
 
@@ -671,10 +699,10 @@ export function ServiceAdvisorPageClient({
           }}
         />
         <ReadoutStrip>
-          <Readout label="Today" value={appointmentCounts.today} sub="Appointments" />
+          <Readout label="Today" value={desk ? appointmentCounts.today : '—'} sub="Appointments" />
           <Readout label="Open ROs" value={workingOrders.length} />
           <Readout label="Open RO value" value={formatCents(workingValue)} />
-          <Readout label="Waiting parts" value={appointmentCounts['waiting-parts']} tone={appointmentCounts['waiting-parts'] > 0 ? 'warn' : undefined} />
+          <Readout label="Waiting parts" value={desk ? appointmentCounts['waiting-parts'] : '—'} tone={appointmentCounts['waiting-parts'] > 0 ? 'warn' : undefined} />
           <Readout label="Low stock" value={lowParts.length} tone={lowParts.length > 0 ? 'bad' : undefined} sub={countLabel(parts.length, 'part')} />
         </ReadoutStrip>
       </div>

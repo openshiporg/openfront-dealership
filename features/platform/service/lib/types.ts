@@ -66,9 +66,25 @@ export type FixedOpsPart = {
 
 export type FixedOpsWorkspace = {
   serviceRooftops: Array<{ id: string; name: string }>
-  appointments: FixedOpsAppointment[]
+  /** The appointments behind `orders`. */
+  orderAppointments: FixedOpsAppointment[]
   orders: FixedOpsOrder[]
   parts: FixedOpsPart[]
+}
+
+export type AppointmentFilter = 'open' | 'today' | 'waiting-parts' | 'all'
+export type AppointmentSelection = { filter: AppointmentFilter; sort: string; search: string; page: number }
+
+export type AppointmentDesk = {
+  appointments: FixedOpsAppointment[]
+  total: number
+  lane: FixedOpsAppointment[]
+  laneTotal: number
+  open: number
+  today: number
+  waitingParts: number
+  all: number
+  pageSize: number
 }
 
 export type ServicePerson = { id: string; name: string | null }

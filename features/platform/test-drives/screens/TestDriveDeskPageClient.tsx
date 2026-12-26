@@ -385,15 +385,18 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
     if (!isOpen(testDrive)) return null
     const busy = updatingId !== null
     const key = `${section}:${testDrive.id}`
+    // Every row repeats these actions, so each button's name says which drive it acts on. Contact details stay out of it.
+    const stock = testDrive.vehicle?.stockNumber ? ` #${testDrive.vehicle.stockNumber}` : ''
+    const subject = `${leadName(testDrive)}, ${vehicleName(testDrive)}${stock}, ${formatDateTime(testDrive.scheduledTime, timeZone)}`
     return (
       <div className={`flex flex-wrap gap-2 ${align === 'end' ? 'justify-end' : 'justify-start'}`}>
         {isPastDue(testDrive) && (
-          <Pill size="sm" className="h-10 md:h-7" onClick={() => { setNoShowError(null); setNoShowTarget(testDrive) }} disabled={busy}>
+          <Pill size="sm" className="h-10 md:h-7" aria-label={`No-show: ${subject}`} onClick={() => { setNoShowError(null); setNoShowTarget(testDrive) }} disabled={busy}>
             No-show
           </Pill>
         )}
         {!testDrive.driverLicenseVerified && (
-          <Pill size="sm" className="h-10 md:h-7" onClick={() => verifyLicense(testDrive)} disabled={busy}>
+          <Pill size="sm" className="h-10 md:h-7" aria-label={`Verify license: ${subject}`} onClick={() => verifyLicense(testDrive)} disabled={busy}>
             Verify license
           </Pill>
         )}
@@ -401,6 +404,7 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
           size="sm"
           variant={testDrive.driverLicenseVerified ? 'primary' : 'raised'}
           className="h-10 md:h-7"
+          aria-label={`Complete: ${subject}`}
           aria-expanded={expandedKey === key}
           aria-controls={`complete-${key}`}
           onClick={() => setExpandedKey(current => (current === key ? null : key))}
@@ -410,7 +414,7 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
           Complete
         </Pill>
         {isUpcoming(testDrive.scheduledTime) && (
-          <Pill size="sm" variant="plain" className="h-10 md:h-7" onClick={() => { setCancelError(null); setCancelTarget(testDrive) }} disabled={busy}>
+          <Pill size="sm" variant="plain" className="h-10 md:h-7" aria-label={`Cancel: ${subject}`} onClick={() => { setCancelError(null); setCancelTarget(testDrive) }} disabled={busy}>
             Cancel
           </Pill>
         )}

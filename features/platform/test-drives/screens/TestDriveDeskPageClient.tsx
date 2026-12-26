@@ -319,6 +319,8 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
   const counts = desk ?? { pastDue: 0, today: 0, upcoming: 0, completed: 0, noShow: 0, cancelled: 0, all: 0 }
   const filteredTestDrives = desk?.testDrives ?? []
   const onDeck = desk?.deck ?? []
+  // This section lists open drives only, while the Today count includes closed ones.
+  const deckEmpty = desk?.deckCount ? 'No open drives on this page' : counts.today > 0 ? 'No open drives left today' : 'No drives today'
   const timeZone = desk?.timeZone ?? 'UTC'
   const now = Date.now()
 
@@ -493,7 +495,7 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
               </Track>
             </Notice>
           ) : loading ? null : onDeck.length === 0 ? (
-            <p className="text-[13px] text-muted-foreground">No drives today</p>
+            <p className="text-[13px] text-muted-foreground">{deckEmpty}</p>
           ) : (
             <DeskTable aria-label="Test drives today and past due">
               <thead>

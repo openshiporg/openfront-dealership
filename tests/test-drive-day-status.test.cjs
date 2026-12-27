@@ -7,12 +7,12 @@ const ts = require('typescript')
 
 const NOW = Date.parse('2032-01-05T22:00:00Z') // Monday, 5 PM at the dealership
 class Clock extends Date { constructor(...args) { super(...(args.length ? args : [NOW])) } static now() { return NOW } }
-function load(fileName, imports) {
+function load(fileName, imports, clock = Clock) {
   const { outputText } = ts.transpileModule(readFileSync(fileName, 'utf8'), { fileName, compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX,
   } })
   const out = {}
-  Function('exports', 'require', 'Date', outputText)(out, id => imports[id] ?? new Proxy({}, { get: (_, name) => name }), Clock)
+  Function('exports', 'require', 'Date', outputText)(out, id => imports[id] ?? new Proxy({}, { get: (_, name) => name }), clock)
   return out
 }
 const matches = (row, where) => Object.entries(where ?? {}).every(([key, rule]) => key === 'AND' ? rule.every(part => matches(row, part))
@@ -22,7 +22,7 @@ const matches = (row, where) => Object.entries(where ?? {}).every(([key, rule]) 
 const drive = (id, scheduledTime, over = {}) => ({ id, scheduledTime: new Date(scheduledTime).toISOString(), completed: false, noShow: false, cancelledAt: null, driverLicenseVerified: true, lead: { id, firstName: id, lastName: '' }, vehicle: null, ...over })
 const MORNING = '2032-01-05T15:00:00Z', done = { completed: true }, missed = { completed: true, noShow: true }, cancelled = { cancelledAt: MORNING }
 
-async function desk(drives) {
+async function desk(drives, clientClock = Clock) {
   const db = { drives, down: false }
   const keystoneClient = async (_query, v) => {
     if (db.down) return { success: false, error: 'Unable to load' }
@@ -47,7 +47,7 @@ async function desk(drives) {
   const { TestDriveDeskPageClient } = load('features/platform/test-drives/screens/TestDriveDeskPageClient.tsx', {
     react: { useState, useRef: current => useState({ current })[0] }, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
     '@/features/platform/lib/format': { dayKey: value => new Date(value).toISOString().slice(0, 10), formatPhone: () => '' }, '../actions': actions,
-  })
+  }, clientClock)
   const first = await actions.getTestDrives()
   function* walk(node) {
     if (Array.isArray(node)) { for (const child of node) yield* walk(child) }
@@ -57,7 +57,7 @@ async function desk(drives) {
   const section = () => nodes(nodes().find(node => node.type === 'DeskSection'))
   const settle = () => new Promise(resolve => setImmediate(resolve))
   return {
-    db,
+    db, nodes,
     /** The top section's message or rows, beside the day's count in the header. */
     shown: () => ({ message: section().find(node => node.type === 'p' && node.props.className === 'text-[13px] text-muted-foreground')?.props.children, rows: section().filter(node => node.type === 'Tr').length, today: nodes().find(node => node.type === 'DeskHeader').props.meta.split(' · ')[0] }),
     list: () => nodes().filter(node => node.type === 'p' && node.props.className === 'text-sm text-muted-foreground').map(node => node.props.children)[0],
@@ -71,6 +71,20 @@ async function desk(drives) {
 test('a fully worked day says no open drives are left, beside the same day\'s count', async () => {
   const page = await desk([drive('a', MORNING, done), drive('b', MORNING, missed), drive('c', MORNING, cancelled)])
   assert.deepEqual(page.shown(), { message: 'No open drives left today', rows: 0, today: '3 today' })
+})
+
+test('a rerender after a drive starts keeps its queue badge on the displayed snapshot', async () => {
+  let time = NOW
+  class Client extends Clock { static now() { return time } }
+  const page = await desk([drive('Alex', NOW)], Client)
+  const badges = () => page.nodes().filter(n => n.type === 'Status').map(n => n.props.children)
+  assert.ok(badges().includes('Upcoming'))
+  time += 5 * 60_000
+  await page.press('Complete') // expand only, no write
+  assert.equal(page.nodes().find(n => n.type === 'Segmented').props.options.find(o => o.value === 'upcoming').count, 1)
+  assert.ok(badges().includes('Upcoming'))
+  assert.ok(!badges().includes('Past due'))
+  assert.match(page.nodes().find(n => n.type === 'DeskHeader').props.meta, /as of .*5:00 PM/i)
 })
 
 test('the message follows the day: open, then finished, then booked again', async () => {

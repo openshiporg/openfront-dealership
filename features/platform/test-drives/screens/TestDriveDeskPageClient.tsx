@@ -66,14 +66,14 @@ function vehicleName(testDrive: TestDrive) {
   return [testDrive.vehicle.year, testDrive.vehicle.make, testDrive.vehicle.model].filter(Boolean).join(' ')
 }
 
-function isToday(value: string | null | undefined, timeZone: string) {
+function isToday(value: string | null | undefined, timeZone: string, asOf: number) {
   if (!value) return false
-  return dayKey(value, timeZone) === dayKey(Date.now(), timeZone)
+  return dayKey(value, timeZone) === dayKey(asOf, timeZone)
 }
 
-function isUpcoming(value: string | null | undefined) {
+function isUpcoming(value: string | null | undefined, asOf = Date.now()) {
   if (!value) return false
-  return new Date(value).getTime() >= Date.now()
+  return new Date(value).getTime() >= asOf
 }
 
 function isOpen(testDrive: TestDrive) {
@@ -81,8 +81,8 @@ function isOpen(testDrive: TestDrive) {
 }
 
 /** Open drives whose scheduled time has passed; they stay here until completed or marked no-show. */
-function isPastDue(testDrive: TestDrive) {
-  return isOpen(testDrive) && Boolean(testDrive.scheduledTime) && !isUpcoming(testDrive.scheduledTime)
+function isPastDue(testDrive: TestDrive, asOf = Date.now()) {
+  return isOpen(testDrive) && Boolean(testDrive.scheduledTime) && !isUpcoming(testDrive.scheduledTime, asOf)
 }
 
 function formatTime(value: string | null | undefined, timeZone: string) {
@@ -98,17 +98,17 @@ function formatElapsedSince(value: string, nowMs: number) {
   return hours < 48 ? `${hours}h` : `${Math.floor(hours / 24)}d`
 }
 
-function formatDay(value: string | null | undefined, timeZone: string) {
+function formatDay(value: string | null | undefined, timeZone: string, asOf: number) {
   if (!value) return 'Unscheduled'
-  if (isToday(value, timeZone)) return 'Today'
+  if (isToday(value, timeZone, asOf)) return 'Today'
   return new Date(value).toLocaleDateString('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric' })
 }
 
-function driveState(testDrive: TestDrive): { tone: DeskTone; label: string } {
+function driveState(testDrive: TestDrive, asOf: number): { tone: DeskTone; label: string } {
   if (testDrive.cancelledAt) return { tone: 'idle', label: 'Cancelled' }
   if (testDrive.noShow) return { tone: 'idle', label: 'No-show' }
   if (testDrive.completed) return { tone: 'ok', label: 'Completed' }
-  if (isPastDue(testDrive)) return { tone: 'bad', label: 'Past due' }
+  if (isPastDue(testDrive, asOf)) return { tone: 'bad', label: 'Past due' }
   if (!testDrive.driverLicenseVerified) return { tone: 'warn', label: 'Upcoming' }
   return { tone: 'info', label: 'Upcoming' }
 }
@@ -322,7 +322,8 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
   // This section lists open drives only, while the Today count includes closed ones.
   const deckEmpty = desk?.deckCount ? 'No open drives on this page' : counts.today > 0 ? 'No open drives left today' : 'No drives today'
   const timeZone = desk?.timeZone ?? 'UTC'
-  const now = Date.now()
+  // Rows, counts and paging share the server snapshot. Action eligibility still uses the live clock.
+  const snapshot = desk?.asOf ?? Date.now()
 
   function pager(key: 'page' | 'deckPage', index: number, total: number) {
     if (!desk || error || loading || (!index && total <= desk.pageSize)) return null
@@ -347,7 +348,7 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
       title="Test drives"
       tone={error ? 'bad' : counts.pastDue > 0 ? 'warn' : counts.today > 0 ? 'info' : 'idle'}
       status={error ? 'Unavailable' : counts.pastDue > 0 ? `${counts.pastDue} past due` : `${counts.today} today`}
-      meta={`${counts.today} today · ${counts.upcoming} upcoming · ${counts.pastDue} past due`}
+      meta={`${counts.today} today · ${counts.upcoming} upcoming · ${counts.pastDue} past due${desk?.asOf && !error ? ` · As of ${formatDateTime(new Date(snapshot).toISOString(), timeZone)} dealership time` : ''}`}
       actions={
         <>
           <Pill variant="plain" className="max-md:h-10" onClick={loadTestDrives} disabled={loading}>
@@ -509,17 +510,17 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
               </thead>
               <tbody>
                 {onDeck.map(testDrive => {
-                  const pastDue = isPastDue(testDrive)
+                  const pastDue = isPastDue(testDrive, snapshot)
                   return (
                     <Fragment key={testDrive.id}>
                       <Tr>
                         <Td align="right" className="whitespace-nowrap">
                           <Figure size="sm">{formatTime(testDrive.scheduledTime, timeZone)}</Figure>
                           {pastDue && testDrive.scheduledTime && (
-                            <span className="mt-1 block"><Attention>{formatElapsedSince(testDrive.scheduledTime, now)} past</Attention></span>
+                            <span className="mt-1 block"><Attention>{formatElapsedSince(testDrive.scheduledTime, snapshot)} past</Attention></span>
                           )}
-                          {pastDue && !isToday(testDrive.scheduledTime, timeZone) && (
-                            <span className="block text-xs text-muted-foreground">{formatDay(testDrive.scheduledTime, timeZone)}</span>
+                          {pastDue && !isToday(testDrive.scheduledTime, timeZone, snapshot) && (
+                            <span className="block text-xs text-muted-foreground">{formatDay(testDrive.scheduledTime, timeZone, snapshot)}</span>
                           )}
                         </Td>
                         <Td className="min-w-0">
@@ -621,13 +622,13 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
               </thead>
               <tbody>
                 {filteredTestDrives.map(testDrive => {
-                  const state = driveState(testDrive)
+                  const state = driveState(testDrive, snapshot)
                   return (
                     <Fragment key={testDrive.id}>
                       <Tr>
                         <Td className="whitespace-nowrap">
                           <p className="font-medium tabular-nums text-foreground">{formatTime(testDrive.scheduledTime, timeZone)}</p>
-                          <p className="text-[12px] text-muted-foreground" title={formatDateTime(testDrive.scheduledTime, timeZone)}>{formatDay(testDrive.scheduledTime, timeZone)}</p>
+                          <p className="text-[12px] text-muted-foreground" title={formatDateTime(testDrive.scheduledTime, timeZone)}>{formatDay(testDrive.scheduledTime, timeZone, snapshot)}</p>
                         </Td>
                         <Td className="min-w-0">
                           {customerCell(testDrive)}

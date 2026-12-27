@@ -22,7 +22,7 @@ const matches = (row, where) => Object.entries(where ?? {}).every(([key, rule]) 
 const drive = (id, scheduledTime, over = {}) => ({ id, scheduledTime: new Date(scheduledTime).toISOString(), completed: false, noShow: false, cancelledAt: null, driverLicenseVerified: true, lead: { id, firstName: id, lastName: '' }, vehicle: null, ...over })
 const MORNING = '2032-01-05T15:00:00Z', done = { completed: true }, missed = { completed: true, noShow: true }, cancelled = { cancelledAt: MORNING }
 
-async function desk(drives, clientClock = Clock) {
+async function desk(drives, clientClock = Clock, initialError = null) {
   const db = { drives, down: false }
   const keystoneClient = async (_query, v) => {
     if (db.down) return { success: false, error: 'Unable to load' }
@@ -53,7 +53,7 @@ async function desk(drives, clientClock = Clock) {
     if (Array.isArray(node)) { for (const child of node) yield* walk(child) }
     else if (node?.props && !(node.type === 'Dialog' && !node.props.open)) { yield node; for (const child of Object.values(node.props)) yield* walk(child) }
   }
-  const nodes = from => { cursor = 0; return [...walk(from ?? TestDriveDeskPageClient({ initial: first.data, initialError: null }))] }
+  const nodes = from => { cursor = 0; return [...walk(from ?? TestDriveDeskPageClient({ initial: initialError ? null : first.data, initialError }))] }
   const section = () => nodes(nodes().find(node => node.type === 'DeskSection'))
   const settle = () => new Promise(resolve => setImmediate(resolve))
   return {
@@ -113,6 +113,32 @@ test('a page emptied by someone else does not claim the day is finished', async 
   await page.pressInSection('Previous')
   assert.equal(page.shown().rows, 50)
 })
+
+for (const cold of [true, false]) {
+  test((cold ? 'initial failure' : 'failed refresh') + ' hides unconfirmed totals until Retry returns', async () => {
+    const page = await desk([drive('a', MORNING)], Clock, cold ? 'offline' : null)
+    const header = () => page.nodes().find(n => n.type === 'DeskHeader').props
+    const counts = () => page.nodes().find(n => n.type === 'Segmented').props.options.map(o => o.count)
+    if (!cold) {
+      page.db.down = true
+      await page.press('Refresh')
+    }
+    assert.equal(header().status, 'Unavailable')
+    assert.match(header().meta, /unavailable/i)
+    assert.ok(counts().every(count => count === undefined))
+    page.db.down = false
+    page.db.drives = []
+    const retry = page.press('Retry')
+    assert.match(header().status, /loading/i)
+    assert.match(header().meta, /loading/i)
+    assert.ok(counts().every(count => count === undefined))
+    assert.equal(page.list(), undefined)
+    await retry
+    assert.equal(header().status, '0 today')
+    assert.ok(counts().every(count => count === 0))
+    assert.equal(page.list(), 'No test drives')
+  })
+}
 
 test('a loading or failed reload claims nothing about the day, and Retry brings the message back', async () => {
   const page = await desk([drive('a', MORNING, done)])

@@ -316,11 +316,11 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
 
   const isFiltered = Boolean(search.trim()) || filter !== 'all'
   const resetFilters = () => changeQueue({ search: '', filter: 'all' })
-  const counts = desk ?? { pastDue: 0, today: 0, upcoming: 0, completed: 0, noShow: 0, cancelled: 0, all: 0 }
+  const counts = error || loading ? null : desk
   const filteredTestDrives = desk?.testDrives ?? []
   const onDeck = desk?.deck ?? []
   // This section lists open drives only, while the Today count includes closed ones.
-  const deckEmpty = desk?.deckCount ? 'No open drives on this page' : counts.today > 0 ? 'No open drives left today' : 'No drives today'
+  const deckEmpty = desk?.deckCount ? 'No open drives on this page' : counts?.today ? 'No open drives left today' : 'No drives today'
   const timeZone = desk?.timeZone ?? 'UTC'
   // Rows, counts and paging share the server snapshot. Action eligibility still uses the live clock.
   const snapshot = desk?.asOf ?? Date.now()
@@ -346,9 +346,9 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
   const header = (
     <DeskHeader
       title="Test drives"
-      tone={error ? 'bad' : counts.pastDue > 0 ? 'warn' : counts.today > 0 ? 'info' : 'idle'}
-      status={error ? 'Unavailable' : counts.pastDue > 0 ? `${counts.pastDue} past due` : `${counts.today} today`}
-      meta={`${counts.today} today · ${counts.upcoming} upcoming · ${counts.pastDue} past due${desk?.asOf && !error ? ` · As of ${formatDateTime(new Date(snapshot).toISOString(), timeZone)} dealership time` : ''}`}
+      tone={error ? 'bad' : !counts ? 'idle' : counts.pastDue > 0 ? 'warn' : counts.today > 0 ? 'info' : 'idle'}
+      status={error ? 'Unavailable' : !counts ? 'Loading' : counts.pastDue > 0 ? `${counts.pastDue} past due` : `${counts.today} today`}
+      meta={error ? 'Test drive counts unavailable' : !counts ? 'Loading test drives…' : `${counts.today} today · ${counts.upcoming} upcoming · ${counts.pastDue} past due${counts.asOf ? ` · As of ${formatDateTime(new Date(snapshot).toISOString(), timeZone)} dealership time` : ''}`}
       actions={
         <>
           <Pill variant="plain" className="max-md:h-10" onClick={loadTestDrives} disabled={loading}>
@@ -496,7 +496,7 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
           </Notice>
         )}
 
-        <DeskSection id="test-drives-today" title="Today and past due" count={error || loading ? undefined : desk?.deckCount}>
+        <DeskSection id="test-drives-today" title="Today and past due" count={counts?.deckCount}>
           {error ? (
             <Notice tone="bad">
               <p className="font-medium">Test drives unavailable</p>
@@ -505,7 +505,7 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
                 <Pill size="sm" onClick={loadTestDrives}>Retry</Pill>
               </Track>
             </Notice>
-          ) : loading ? null : onDeck.length === 0 ? (
+          ) : !counts ? null : onDeck.length === 0 ? (
             <p className="text-[13px] text-muted-foreground">{deckEmpty}</p>
           ) : (
             <DeskTable aria-label="Test drives today and past due">
@@ -570,13 +570,13 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
             onChange={filter => changeQueue({ filter })}
             className="max-md:[&_button]:h-10"
             options={[
-              { value: 'today', label: 'Today', count: counts.today },
-              { value: 'upcoming', label: 'Upcoming', count: counts.upcoming },
-              { value: 'past-due', label: 'Past due', count: counts.pastDue },
-              { value: 'completed', label: 'Completed', count: counts.completed },
-              { value: 'no-show', label: 'No-show', count: counts.noShow },
-              { value: 'cancelled', label: 'Cancelled', count: counts.cancelled },
-              { value: 'all', label: 'All', count: counts.all },
+              { value: 'today', label: 'Today', count: counts?.today },
+              { value: 'upcoming', label: 'Upcoming', count: counts?.upcoming },
+              { value: 'past-due', label: 'Past due', count: counts?.pastDue },
+              { value: 'completed', label: 'Completed', count: counts?.completed },
+              { value: 'no-show', label: 'No-show', count: counts?.noShow },
+              { value: 'cancelled', label: 'Cancelled', count: counts?.cancelled },
+              { value: 'all', label: 'All', count: counts?.all },
             ]}
           />
           <div className="flex min-w-0 items-center gap-2">
@@ -607,7 +607,7 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
             )}
           </div>
 
-          {error || loading ? null : filteredTestDrives.length === 0 ? (
+          {!counts ? null : filteredTestDrives.length === 0 ? (
             <Panel className="flex flex-col items-center gap-3 px-4 py-12 text-center">
               <p className="text-sm text-muted-foreground">
                 {counts.all > 0 && isFiltered ? 'No matching test drives' : 'No test drives'}

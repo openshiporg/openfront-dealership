@@ -56,6 +56,30 @@ function desk(testDrives, deck = []) {
 }
 const ANA = 'Ana Ruiz, 2022 Honda Civic #A-42, Jan 6, 1:00 PM', BEN = 'Ben Ruiz, 2022 Honda Civic #A-42, Jan 6, 1:00 PM'
 
+for (const section of ['today', 'all']) {
+  test(section + ': outcome Cancel restores only the visible Complete for that row unless focus moved', () => {
+    const rows = [drive('a', 'Ana', 1), drive('b', 'Ben', 1, { driverLicenseVerified: true })]
+    const page = desk(rows, rows)
+    const id = 'complete-' + section + ':b'
+    const focused = []
+    for (const moved of [false, true]) {
+      page.nodes().find(n => n.props['aria-controls'] === id).props.onClick()
+      const row = page.nodes().find(n => n.props.id === id)
+      const cancel = page.nodes().find(n => n.type === 'Pill' && n.props.children === 'Cancel' && !n.props['aria-label'])
+      const button = (key, visible) => ({ getAttribute: () => key, getClientRects: () => visible ? [{}] : [], focus: () => focused.push(visible ? key : 'hidden') })
+      const currentTarget = { ownerDocument: {}, closest: () => ({
+        id: row.props.id,
+        previousElementSibling: { querySelectorAll: () => [button('other', true), button(id, false), button(id, true)] },
+      }) }
+      currentTarget.ownerDocument.activeElement = moved ? {} : currentTarget
+      cancel.props.onClick({ currentTarget })
+      assert.equal(page.nodes().some(n => n.props.id === id), false)
+      assert.deepEqual(focused, [id])
+      assert.deepEqual(page.sent, [])
+    }
+  })
+}
+
 test('two rows never share an action name, and each starts with its visible text', () => {
   const page = desk([drive('a', 'Ana', 1), drive('b', 'Ben', 1)], [drive('c', 'Ana', -1)])
   assert.deepEqual(page.names(), [

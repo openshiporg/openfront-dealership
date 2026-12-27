@@ -456,7 +456,17 @@ export function TestDriveDeskPageClient({ initial, initialError }: { initial: De
               className="min-h-14 rounded-[4px] text-sm"
             />
             <div className="flex justify-end gap-2">
-              <Pill variant="plain" className="h-10 md:h-8" onClick={() => setExpandedKey(null)} disabled={busy}>Cancel</Pill>
+              <Pill variant="plain" className="h-10 md:h-8" disabled={busy} onClick={({ currentTarget }) => {
+                // Both layouts render Complete. Return to the visible one before removing the focused row.
+                if (currentTarget.ownerDocument.activeElement === currentTarget) {
+                  const row = currentTarget.closest('tr')?.previousElementSibling
+                  const buttons = row?.querySelectorAll<HTMLButtonElement>('button[aria-controls]') ?? []
+                  Array.from(buttons).find(button =>
+                    button.getAttribute('aria-controls') === `complete-${key}` && button.getClientRects().length
+                  )?.focus()
+                }
+                setExpandedKey(null)
+              }}>Cancel</Pill>
               <Pill
                 variant="primary"
                 className="h-10 md:h-8"
